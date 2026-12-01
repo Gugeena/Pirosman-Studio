@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
     "tauri": "tauri",
     "test:core": "cargo test -p pirosman-core",
     "fetch-ffmpeg": "node scripts/run-platform.mjs fetch-ffmpeg",

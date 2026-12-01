@@ -6,6 +6,7 @@ import {
   confirmDiscard, exportOtioFlow, grabStillFlow, importBundleFlow, importFlow, importTimelineFlow, openPathFlow, openProjectFlow, reloadFlow, saveFlow,
 } from "../lib/actions";
 import { run, useUI, type Page } from "../lib/store";
+import { useKeyLabels } from "../lib/keys";
 import { setMode, useCollab } from "../lib/collab";
 
 export function BrandMark({ size = 22 }: { size?: number }) {
@@ -39,6 +40,7 @@ function Menu({ name, items, open, setOpen, onOpen }: { name: string; items: Ent
 
 function ProjectTitle() {
   const view = useUI((s) => s.view);
+  const keys = useKeyLabels();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   if (!view) return <div className="title-strip" />;
@@ -63,7 +65,7 @@ function ProjectTitle() {
       )}
       <span className="title-path" title={view.path ?? undefined}>{view.path ?? "not saved yet"}</span>
       {view.unsaved ? (
-        <button className="save-state dirty" onClick={() => saveFlow(false)} title="Save now (Ctrl+S)">
+        <button className="save-state dirty" onClick={() => saveFlow(false)} title={keys.tip("Save now", "file.save")}>
           <i aria-hidden="true" />{view.path ? "Not saved" : "Never saved"}{changes > 0 ? ` · ${changes} uncommitted` : ""}
         </button>
       ) : view.path ? (
@@ -101,6 +103,7 @@ function ModeSwitch() {
 
 export function MenuBar() {
   const view = useUI((s) => s.view);
+  const keys = useKeyLabels();
   const set = useUI((s) => s.set);
   const playhead = useUI((s) => s.playhead);
   const selection = useUI((s) => s.selection);
@@ -127,52 +130,52 @@ export function MenuBar() {
       <Menu name="File" open={open} setOpen={setOpen} onOpen={loadRecent} items={[
         { label: "Project Hub", act: () => set({ screen: "hub", hubSection: "projects" }) },
         "sep",
-        { label: "New project…", kbd: "Ctrl+N", act: async () => { if (await confirmDiscard()) set({ dialog: { kind: "new" } }); } },
-        { label: "Open project…", kbd: "Ctrl+O", act: openProjectFlow },
+        { label: "New project…", kbd: keys.label("file.new"), act: async () => { if (await confirmDiscard()) set({ dialog: { kind: "new" } }); } },
+        { label: "Open project…", kbd: keys.label("file.open"), act: openProjectFlow },
         { label: "Reload from disk", act: reloadFlow, disabled: !view?.path, hint: "Re-read the saved .pirosman file and its history" },
         { heading: "Open recent" },
         ...(recent.length ? recent.slice(0, 8).map((r) => ({ label: r.name, hint: r.path, disabled: !r.exists, act: () => openPathFlow(r.path) })) : [{ label: "No recent projects", act: () => {}, disabled: true }]),
         "sep",
-        { label: "Save", kbd: "Ctrl+S", act: () => saveFlow(false) },
-        { label: "Save as…", kbd: "Ctrl+Shift+S", act: () => saveFlow(true) },
+        { label: "Save", kbd: keys.label("file.save"), act: () => saveFlow(false) },
+        { label: "Save as…", kbd: keys.label("file.saveAs"), act: () => saveFlow(true) },
         "sep",
-        { label: "Import media…", kbd: "Ctrl+I", act: importFlow },
+        { label: "Import media…", kbd: keys.label("file.import"), act: importFlow },
         { label: "Import timeline (FCP 7 XML, OTIO, Resolve .drp)…", act: importTimelineFlow },
         { label: "Import revision bundle…", act: importBundleFlow, disabled: !hasRevisions },
         "sep",
-        { label: "Export video…", kbd: "Shift+5", act: () => go("deliver") },
+        { label: "Export video…", kbd: keys.label("page.deliver"), act: () => go("deliver") },
         { label: "Export OpenTimelineIO…", act: exportOtioFlow },
         { label: "Grab still (PNG)…", act: () => grabStillFlow(playhead) },
       ]} />
       <Menu name="Edit" open={open} setOpen={setOpen} items={[
-        { label: view?.undo_label ? `Undo ${view.undo_label}` : "Undo", kbd: "Ctrl+Z", act: () => run(api.undo()), disabled: !view?.undo_label },
-        { label: view?.redo_label ? `Redo ${view.redo_label}` : "Redo", kbd: "Ctrl+Shift+Z", act: () => run(api.redo()), disabled: !view?.redo_label },
+        { label: view?.undo_label ? `Undo ${view.undo_label}` : "Undo", kbd: keys.label("edit.undo"), act: () => run(api.undo()), disabled: !view?.undo_label },
+        { label: view?.redo_label ? `Redo ${view.redo_label}` : "Redo", kbd: keys.label("edit.redo"), act: () => run(api.redo()), disabled: !view?.redo_label },
         "sep",
-        { label: "Copy", kbd: "Ctrl+C", act: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "copy" })), disabled: !selection.length },
-        { label: "Paste at playhead", kbd: "Ctrl+V", act: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "paste" })) },
-        { label: "Duplicate", kbd: "Ctrl+D", act: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "duplicate" })), disabled: !selection.length },
-        { label: "Delete selected", kbd: "Del", act: () => run(api.deleteClips(selection, false)), disabled: !selection.length },
-        { label: "Ripple delete", kbd: "Shift+Del", act: () => run(api.deleteClips(selection, true)), disabled: !selection.length },
+        { label: "Copy", kbd: keys.label("edit.copy"), act: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "copy" })), disabled: !selection.length },
+        { label: "Paste at playhead", kbd: keys.label("edit.paste"), act: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "paste" })) },
+        { label: "Duplicate", kbd: keys.label("edit.duplicate"), act: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "duplicate" })), disabled: !selection.length },
+        { label: "Delete selected", kbd: keys.label("edit.delete"), act: () => run(api.deleteClips(selection, false)), disabled: !selection.length },
+        { label: "Ripple delete", kbd: keys.label("edit.rippleDelete"), act: () => run(api.deleteClips(selection, true)), disabled: !selection.length },
       ]} />
       <Menu name="Timeline" open={open} setOpen={setOpen} items={[
-        { label: "Cut at playhead", kbd: "Ctrl+B", act: () => run(api.splitAt(playhead)) },
-        { label: "Insert source at playhead", kbd: "F9", act: () => window.dispatchEvent(new CustomEvent("pirosman-source", { detail: "insert" })) },
-        { label: "Overwrite source at playhead", kbd: "F10", act: () => window.dispatchEvent(new CustomEvent("pirosman-source", { detail: "overwrite" })) },
+        { label: "Cut at playhead", kbd: keys.label("edit.split"), act: () => run(api.splitAt(playhead)) },
+        { label: "Insert source at playhead", kbd: keys.label("edit.insert"), act: () => window.dispatchEvent(new CustomEvent("pirosman-source", { detail: "insert" })) },
+        { label: "Overwrite source at playhead", kbd: keys.label("edit.overwrite"), act: () => window.dispatchEvent(new CustomEvent("pirosman-source", { detail: "overwrite" })) },
         "sep",
-        { label: "Add marker at playhead", kbd: "M", act: () => run(api.addMarker(playhead)) },
-        { label: "Set In / Out", kbd: "I / O", act: () => set({ activeMonitor: "timeline" }) },
-        { label: "Clear In / Out", act: () => run(api.setRange(null, null)) },
+        { label: "Add marker at playhead", kbd: keys.label("marker.add"), act: () => run(api.addMarker(playhead)) },
+        { label: "Set In / Out", kbd: [keys.label("mark.in"), keys.label("mark.out")].filter(Boolean).join(" / ") || undefined, act: () => set({ activeMonitor: "timeline" }) },
+        { label: "Clear In / Out", kbd: keys.label("mark.clear"), act: () => run(api.setRange(null, null)) },
         "sep",
         { label: "Add video track", act: () => run(api.addTrack("video")) },
         { label: "Add audio track", act: () => run(api.addTrack("audio")) },
       ]} />
       <Menu name="Revisions" open={open} setOpen={setOpen} items={[
-        { label: "Quick commit…", kbd: "Ctrl+Shift+C", act: () => set({ dialog: { kind: "commit" } }), disabled: !hasRevisions || mode !== "revisions" },
-        { label: "Open Revisions page", kbd: "Shift+4", act: () => go("revisions") },
+        { label: "Quick commit…", kbd: keys.label("vcs.commit"), act: () => set({ dialog: { kind: "commit" } }), disabled: !hasRevisions || mode !== "revisions" },
+        { label: "Open Revisions page", kbd: keys.label("page.revisions"), act: () => go("revisions") },
         { label: "Import revision bundle…", act: importBundleFlow, disabled: !hasRevisions },
       ]} />
       <Menu name="Help" open={open} setOpen={setOpen} items={[
-        { label: "Keyboard shortcuts", kbd: "?", act: () => set({ dialog: { kind: "shortcuts" } }) },
+        { label: "Keyboard shortcuts", kbd: keys.label("help.shortcuts"), act: () => set({ dialog: { kind: "shortcuts" } }) },
         { label: "Diagnostics & feature status", act: () => set({ dialog: { kind: "diagnostics" } }) },
         { label: "Resolve binary & interop inspector", act: () => set({ dialog: { kind: "diagnostics", tab: "resolve" } }) },
         { label: "FFmpeg status…", act: () => set({ dialog: { kind: "ffmpeg" } }) },
@@ -181,17 +184,17 @@ export function MenuBar() {
       <ProjectTitle />
       <div className="utility-bar">
         {mode === "revisions" && view?.path && view.vcs && (
-          <button className="branch-chip" onClick={() => go("revisions")} title={`Revisions on ${view.vcs.branch}: changes since the last revision (Shift+4)`}>
+          <button className="branch-chip" onClick={() => go("revisions")} title={keys.tip(`Revisions on ${view.vcs.branch}: changes since the last revision`, "page.revisions")}>
             <GitBranch />{view.vcs.branch}
             {view.vcs.merging && <span className="changes">merging {view.vcs.merging}</span>}
             {!view.vcs.head ? <span className="count">no revisions</span> : <span className="count">{changes > 0 ? `${changes} changed` : "clean"}</span>}
           </button>
         )}
         {mode === "revisions" && hasRevisions && (
-          <button className="btn small primary" onClick={() => set({ dialog: { kind: "commit" } })} title="Commit a revision without leaving this page (Ctrl+Shift+C)">Commit</button>
+          <button className="btn small primary" onClick={() => set({ dialog: { kind: "commit" } })} title={keys.tip("Commit a revision without leaving this page", "vcs.commit")}>Commit</button>
         )}
         <ModeSwitch />
-        <button className="btn icon small ghost" onClick={() => set({ dialog: { kind: "shortcuts" } })} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><Keyboard /></button>
+        <button className="btn icon small ghost" onClick={() => set({ dialog: { kind: "shortcuts" } })} title={keys.tip("Keyboard shortcuts", "help.shortcuts")} aria-label="Keyboard shortcuts"><Keyboard /></button>
       </div>
     </div>
   );
@@ -210,11 +213,12 @@ export function PageSwitcher() {
   const set = useUI((s) => s.set);
   const view = useUI((s) => s.view);
   const render = useUI((s) => s.render);
+  const keys = useKeyLabels();
   const changes = view?.vcs?.head ? view.vcs.changes.length : 0;
   return (
     <nav className="pages" aria-label="Workspaces">
-      {PAGES.map(({ id, label, icon: Icon }, i) => (
-        <button key={id} className="page-tab" aria-current={page === id ? "page" : undefined} onClick={() => set({ page: id })} title={`${label} (Shift+${i + 1})`}>
+      {PAGES.map(({ id, label, icon: Icon }) => (
+        <button key={id} className="page-tab" aria-current={page === id ? "page" : undefined} onClick={() => set({ page: id })} title={keys.tip(label, `page.${id}`)}>
           <Icon />{label}
           {id === "revisions" && changes > 0 && <span className="badge">{changes}</span>}
           {id === "deliver" && render?.job === "export" && !render.result && !render.error && <span className="badge">{Math.round((render.progress?.fraction ?? 0) * 100)}%</span>}

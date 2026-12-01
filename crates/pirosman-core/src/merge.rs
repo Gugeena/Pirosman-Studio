@@ -339,6 +339,21 @@ fn rebuild(template: &Project, objs: &Objects, order: &[String], ours: &Project,
     Ok((p, orphans))
 }
 
+/// A clip from one branch must not be left pointing at media the other branch removed.
+fn keep_used_media(objs: &mut Objects, sides: [&Objects; 2], auto: &mut Vec<String>) {
+    let used: BTreeSet<String> = objs.iter().filter(|((kind, _), _)| kind == "clip").filter_map(|(_, c)| Some(c.get("media_id")?.as_str()?.to_string())).collect();
+    for id in used {
+        let key: Key = ("media".into(), id);
+        if objs.contains_key(&key) {
+            continue;
+        }
+        if let Some(m) = sides.iter().find_map(|s| s.get(&key)) {
+            auto.push(format!("{} kept: a clip still uses it", label("media", Some(m), &key.1)));
+            objs.insert(key, m.clone());
+        }
+    }
+}
+
 /// Overlapping item pairs (clips and titles) per track, as (track name, (kind, id), (kind, id)).
 fn overlaps(p: &Project) -> Vec<(String, (String, Uuid), (String, Uuid))> {
     let mut out = vec![];
@@ -393,6 +408,7 @@ pub fn merge(base: &Project, ours: &Project, theirs: &Project, choices: &HashMap
     let (fo_clips, ft_clips) = (fo.clone(), ft.clone());
     let mut project = None;
     for _ in 0..8 {
+        keep_used_media(&mut objs, [&fo, &ft], &mut ctx.auto);
         let (p, orphans) = rebuild(ours, &objs, &order, ours, theirs)?;
         let mut changed = false;
         for (okind, clip, tid) in orphans {
@@ -504,6 +520,26 @@ mod tests {
 
     fn none() -> HashMap<String, Side> {
         HashMap::new()
+    }
+
+    #[test]
+    fn media_removed_on_one_branch_but_used_on_the_other_is_kept() {
+        let (empty, mid) = project();
+        let v1 = empty.tracks[0].id;
+        let mut removed = empty.clone();
+        remove_media(&mut removed, mid).unwrap();
+        let mut used = empty.clone();
+        place_clip(&mut used, PlaceClip { media_id: mid, track_id: v1, start: 0, source_in: Some(0), source_out: Some(50) }).unwrap();
+        for (ours, theirs) in [(&removed, &used), (&used, &removed)] {
+            let out = merge(&empty, ours, theirs, &none()).unwrap();
+            assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
+            let m = out.merged.unwrap();
+            assert_eq!((m.media.len(), m.tracks[0].clips.len()), (1, 1));
+            assert!(out.auto_merged.iter().any(|a| a.contains("kept")), "{:?}", out.auto_merged);
+        }
+        // Removed on one side and untouched on the other: the removal stands.
+        let out = merge(&empty, &removed, &empty, &none()).unwrap();
+        assert!(out.merged.unwrap().media.is_empty());
     }
 
     #[test]

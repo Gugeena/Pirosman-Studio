@@ -462,8 +462,8 @@ pre.cmd { margin: 0; padding: 10px 12px; background: var(--ink-0); border: 1px s
 .btn.solo-on { background: var(--marker); color: var(--marker-ink); border-color: var(--marker); }
 
 /* ------------------------------------------------------------ mixer */
-.mixer { display: flex; gap: 1px; background: var(--ink-4); overflow-x: auto; }
-.strip { width: 112px; flex: none; background: var(--ink-2); display: grid; grid-template-rows: auto auto minmax(60px, 1fr) auto auto auto; gap: 6px; padding: 8px 8px 10px; }
+.mixer { display: flex; gap: 1px; background: var(--ink-4); overflow: auto; }
+.strip { width: 112px; flex: none; background: var(--ink-2); display: grid; grid-template-rows: auto auto minmax(150px, 1fr) auto auto auto; gap: 6px; padding: 8px 8px 10px; }
 .strip .sname { font-weight: 700; font-size: 12px; color: var(--clip-a-edge); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip .eq { display: grid; grid-template-columns: 10px 1fr 26px; gap: 2px 4px; align-items: center; font: 600 9.5px var(--mono); color: var(--bone-3); }
 .kf-row .kf-nav { display: flex; gap: 2px; grid-column: 2 / 4; }
@@ -473,7 +473,21 @@ pre.cmd { margin: 0; padding: 10px 12px; background: var(--ink-0); border: 1px s
 .strip .eq .val.on { color: var(--bone); }
 .strip .eq input, .strip .pan input { width: 100%; accent-color: var(--bone-2); height: 12px; }
 .strip .fader { display: grid; grid-template-columns: 1fr 10px; gap: 6px; min-height: 0; }
-.strip .fader input[type=range] { writing-mode: vertical-lr; direction: rtl; width: 22px; height: 100%; min-height: 60px; accent-color: var(--bone); justify-self: center; }
+.fader-ctl { position: relative; min-height: 0; padding: 11px 0; cursor: ns-resize; touch-action: none; user-select: none; }
+.fader-travel { position: relative; height: 100%; }
+.fader-mark { position: absolute; left: 0; width: 24px; text-align: right; transform: translateY(50%); font: 9px/1 var(--mono); color: var(--bone-3); pointer-events: none; }
+.fader-mark::after { content: ""; position: absolute; left: calc(100% + 4px); top: 50%; width: 7px; height: 1px; background: var(--ink-5); }
+.fader-mark.unity { color: var(--bone); font-weight: 700; }
+.fader-mark.unity::after { width: 48px; background: var(--bone-3); }
+.fader-slot { position: absolute; left: 53px; top: 0; bottom: 0; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--ink-0); box-shadow: inset 0 0 0 1px var(--ink-5); }
+.fader-cap { position: absolute; left: 53px; width: 32px; height: 22px; transform: translate(-50%, 50%); border-radius: 3px; border: 1px solid rgba(0,0,0,.7); background: linear-gradient(#aeb2b8, #6d7178 48%, #50545a 52%, #7b7f86); box-shadow: 0 2px 5px rgba(0,0,0,.55); }
+.fader-cap::after { content: ""; position: absolute; left: 3px; right: 3px; top: 50%; height: 2px; margin-top: -1px; background: var(--ink-0); }
+.fader-ctl:focus-visible { outline: none; }
+.fader-ctl:focus-visible .fader-cap { outline: 2px solid var(--marker); outline-offset: 1px; }
+.strip .fader .meter { margin: 11px 0; }
+/* In a short panel the mixer scrolls instead of squeezing the strip (the name row would collapse). */
+.strip { min-height: max-content; }
+.strip .sname { min-height: 17px; }
 .meter { position: relative; background: var(--ink-0); border-radius: 2px; overflow: hidden; }
 .meter > div { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(0deg, var(--ok) 0 70%, var(--warn) 70% 88%, var(--grease-soft) 88%); transition: height .05s linear; }
 .strip .readout { font: 11px var(--mono); color: var(--bone-2); text-align: center; }
@@ -925,7 +939,7 @@ input[type=range]:not(.fader *)::-webkit-slider-thumb { -webkit-appearance: none
 input[type=range]:not(.fader *):hover::-webkit-slider-thumb { background: var(--bone); }
 input[type=range]:not(.fader *):focus-visible { outline: none; }
 input[type=range]:not(.fader *):focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--amber); }
-.strip .fader input[type=range] { accent-color: var(--amber); }
+.fader-ctl:focus-visible .fader-cap { outline-color: var(--amber); }
 
 /* segmented controls: dark fill for the active option, never a white block */
 .seg { gap: 1px; padding: 1px; border: 1px solid var(--hair); border-radius: var(--r); background: var(--ink-1); }
@@ -1146,3 +1160,24 @@ pre.cmd { background: var(--well); border: 1px solid var(--hair); }
 .clip .cname { position: relative; z-index: 2; }
 .clip.selected .fs-tile { opacity: 1; }
 .lane.muted .fs-tile { filter: grayscale(.6) brightness(.7); }
+
+/* Keyboard Shortcuts editor (Project Hub settings and the shortcuts dialog). */
+.keys { display: grid; gap: 10px; }
+.keys-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.keys-head { display: flex; align-items: center; gap: 8px; margin: 22px 0 10px; font-size: 14px; }
+.keys-table th { position: static; }
+.keys-table td { vertical-align: middle; }
+.keys-cell { text-align: right; }
+.keys-cell > * { margin-left: 6px; }
+.keys-chip { display: inline-flex; align-items: stretch; border: 1px solid var(--ink-5); border-radius: 4px; overflow: hidden; }
+.keys-chip button { border: 0; background: var(--ink-1); color: var(--bone); cursor: pointer; }
+.keys-chip button:hover { background: var(--ink-4); }
+.keys-key { padding: 2px 8px; font: 11px var(--mono); }
+.keys-x { display: grid; place-items: center; padding: 0 4px; border-left: 1px solid var(--ink-5) !important; }
+.keys-actions { width: 1%; white-space: nowrap; }
+.keys-msg { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; font-size: 11.5px; color: var(--warn); }
+.keys-unsupported summary { cursor: pointer; color: var(--bone-2); }
+.keys-unsupported > * + * { margin-top: 8px; }
+
+/* The Media Pool takes focus on click so Delete applies to it; the selected item already shows where. */
+.panel[tabindex="-1"]:focus { outline: none; }

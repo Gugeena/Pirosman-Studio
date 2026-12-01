@@ -52,6 +52,8 @@ interface UI {
   /** Which viewer I/O keys address. */
   activeMonitor: "source" | "timeline";
   drag: DragState | null;
+  /** Track levels (dB) being adjusted on the mixer and not yet committed. */
+  mixDraft: Record<string, number>;
   /** Installed OpenFX plugins (null until the first scan finishes). */
   ofx: OfxCatalog | null;
   ofxScanning: boolean;
@@ -109,6 +111,7 @@ export const useUI = create<UI>((set, get) => ({
   vcsTick: 0,
   activeMonitor: "timeline",
   drag: null,
+  mixDraft: {},
   ofx: null,
   ofxScanning: false,
   dialog: null,

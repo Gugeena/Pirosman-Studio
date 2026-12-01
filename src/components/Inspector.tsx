@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Diamond, Eye, EyeOff, FolderOpen, GitBranch, Plus, Puzzle, RotateCcw, Trash2 } from "lucide-react";
 import { api, DEFAULT_TEXT_STYLE, TITLE_FONTS, type Clip, type Crop, type DiffEntry, type OfxEffect, type OfxParamInfo, type OfxValue, type TextAlign, type TextStyle, type TitleClip, type TitlePosition, type Track, type Transform, type TransitionKind, type Vfx, type VfxKind } from "../lib/api";
 import { animatedAt, clipDur, findTitle, layerPatch, sourceFrameAt, speedOf, timelineFrameOf, TRANSITIONS, withKeyframe } from "../lib/clip";
+import { useKeyLabels } from "../lib/keys";
 import { loadOfxCatalog, paramValue, pluginFor } from "../lib/ofx";
 import { findClip, mediaCode, mediaMap, run, useUI } from "../lib/store";
 import { timecode } from "../lib/time";
@@ -429,6 +430,7 @@ function TitleInspector({ title }: { title: TitleClip }) {
 
 /** Commit box and the changes it would record, styled as a compact version-control widget. */
 export function RevisionControl() {
+  const keys = useKeyLabels();
   const view = useUI((s) => s.view);
   const author = useUI((s) => s.author);
   const [msg, setMsg] = useState("");
@@ -453,7 +455,7 @@ export function RevisionControl() {
         </div>
       )}
       {!view.path ? (
-        <p className="note">Save the project (Ctrl+S) to start its revision history.</p>
+        <p className="note">{keys.tip("Save the project", "file.save")} to start its revision history.</p>
       ) : (
         <>
           <textarea className="textarea" rows={2} value={msg} placeholder="Describe this cut" aria-label="Revision message"

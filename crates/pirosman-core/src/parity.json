@@ -283,9 +283,9 @@
       "evidence_type": "official documentation",
       "evidence": "Deliver page chapters",
       "notes": "Resolve renders through its own engine and a render queue.",
-      "approach": "Render plan → inspectable FFmpeg arguments and filtergraph; H.264, HEVC, MPEG-4, ProRes 422, DNxHR HQ, audio-only WAV/M4A; whole timeline or In to Out; -progress; cancel; .partial then rename; ffprobe verification.",
+      "approach": "Render plan → inspectable FFmpeg arguments and filtergraph; H.264, HEVC, AV1 (libaom), MPEG-4, ProRes 422, DNxHR HQ, FLAC audio, audio-only WAV/M4A/FLAC; whole timeline or In to Out; -progress; cancel; .partial then rename; ffprobe verification.",
       "module": "crates/pirosman-core/src/render.rs, src/workspaces/DeliverWorkspace.tsx",
-      "verification": "Unit tests plan_trims_offsets_and_maps_streams, settings_validation, titles_mixer_range_and_formats; integration import_edit_save_render_verify, v2_features_render_frame_exact (HEVC/DNxHR/WAV/M4A, 50-frame range), cancelled_render_leaves_no_file",
+      "verification": "Unit tests plan_trims_offsets_and_maps_streams, settings_validation, titles_mixer_range_and_formats; integration import_edit_save_render_verify, v2_features_render_frame_exact (HEVC/DNxHR/WAV/M4A, 50-frame range), av1_and_flac_deliverables, cancelled_render_leaves_no_file",
       "status": "IMPLEMENTED AND TESTED",
       "limitations": "One job at a time, no queue; encoders depend on the local FFmpeg build."
     },

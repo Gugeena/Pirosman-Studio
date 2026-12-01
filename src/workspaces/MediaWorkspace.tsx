@@ -1,7 +1,7 @@
 import { FolderSearch, Link2, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import { relinkFlow } from "../lib/actions";
-import { infoMap, mediaCode, run, useUI } from "../lib/store";
+import { relinkFlow, removeMediaFlow } from "../lib/actions";
+import { infoMap, mediaCode, useUI } from "../lib/store";
 import { bytes, shortDuration, timecode } from "../lib/time";
 import { MediaPool } from "../components/MediaPool";
 import { SourceMonitor } from "../components/Monitors";
@@ -57,7 +57,7 @@ function MediaDetails() {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button className="btn" onClick={() => relinkFlow(m.id)}><Link2 />Relink…</button>
               {info?.status !== "missing" && <button className="btn ghost" onClick={() => api.revealPath(m.path)}><FolderSearch />Show in folder</button>}
-              <button className="btn danger" disabled={used > 0} title={used ? "Remove its clips from the timeline first" : "Remove from project"} onClick={() => run(api.removeMedia(m.id))}><Trash2 />Remove</button>
+              <button className="btn danger" disabled={used > 0} title={used ? "Remove its clips from the timeline first" : "Remove from project"} onClick={() => removeMediaFlow(m.id)}><Trash2 />Remove</button>
             </div>
           </div>
         )}

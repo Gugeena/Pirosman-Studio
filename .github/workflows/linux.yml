@@ -62,8 +62,8 @@ jobs:
       - name: Fetch and verify the pinned FFmpeg
         run: npm run fetch-ffmpeg
 
-      - name: Frontend typecheck
-        run: npm run typecheck
+      - name: Frontend typecheck and tests
+        run: npm run typecheck && npm test
 
       - name: Core tests against the bundled FFmpeg
         env:

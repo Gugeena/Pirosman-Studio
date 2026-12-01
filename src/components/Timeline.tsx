@@ -10,6 +10,8 @@ import { infoMap, mediaMap, projectDuration, promptText, run, useUI } from "../l
 import { timecode } from "../lib/time";
 import { GreaseMark } from "./GreaseMark";
 import { showContextMenu, type CtxItem } from "../lib/contextMenu";
+import type { ActionId } from "../lib/keymap";
+import { useKeyLabels } from "../lib/keys";
 import { usePeersOn, type Peer } from "../lib/collab";
 import { hitAt, type DropDetail } from "../lib/dnd";
 import { applyEffect } from "../lib/ofx";
@@ -174,22 +176,19 @@ export function Timeline({ compact = false }: { compact?: boolean }) {
     return () => ro.disconnect();
   }, []);
 
-  // Tool shortcuts: A select, B blade, Y slip, U slide, R roll, N snapping.
+  // Tool shortcuts arrive from the global key handler.
   useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (e.ctrlKey || e.metaKey || e.altKey || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable || useUI.getState().dialog) return;
-      const k = e.key.toLowerCase();
-      if (k === "b") setTool((x) => (x === "blade" ? "select" : "blade"));
-      else if (k === "a" || k === "v") setTool("select");
-      else if (k === "y") setTool((x) => (x === "slip" ? "select" : "slip"));
-      else if (k === "u") setTool((x) => (x === "slide" ? "select" : "slide"));
-      else if (k === "r") setTool((x) => (x === "roll" ? "select" : "roll"));
-      else if (k === "n") setSnap((x) => !x);
+    const h = (e: Event) => {
+      const id = (e as CustomEvent<ActionId>).detail;
+      if (id === "tool.snap") return setSnap((x) => !x);
+      const next = id.replace("tool.", "") as Tool;
+      // Pressing a tool's key again returns to the selection tool.
+      setTool((x) => (x === next ? "select" : next));
     };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
+    window.addEventListener("pirosman-tool", h);
+    return () => window.removeEventListener("pirosman-tool", h);
   }, []);
+  const keys = useKeyLabels();
 
   // Keep the playhead in view while playing.
   useEffect(() => {
@@ -483,14 +482,14 @@ export function Timeline({ compact = false }: { compact?: boolean }) {
     const n = sel.length;
     const common: CtxItem[] = [
       { text: "Cut here", enabled: !t.locked && at > it.start && at < end, action: () => run(api.splitClip(it.id, at)) },
-      { text: "Cut at playhead", accelerator: "Ctrl+B", enabled: !t.locked && playhead > it.start && playhead < end, action: () => run(api.splitClip(it.id, playhead)) },
+      { text: "Cut at playhead", accelerator: keys.accel("edit.split"), enabled: !t.locked && playhead > it.start && playhead < end, action: () => run(api.splitClip(it.id, playhead)) },
       "sep",
-      { text: n > 1 ? `Copy ${n} items` : "Copy", accelerator: "Ctrl+C", action: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "copy" })) },
-      { text: "Paste at playhead", accelerator: "Ctrl+V", action: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "paste" })) },
-      { text: n > 1 ? `Duplicate ${n} items` : "Duplicate", accelerator: "Ctrl+D", enabled: !t.locked, action: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "duplicate" })) },
+      { text: n > 1 ? `Copy ${n} items` : "Copy", accelerator: keys.accel("edit.copy"), action: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "copy" })) },
+      { text: "Paste at playhead", accelerator: keys.accel("edit.paste"), action: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "paste" })) },
+      { text: n > 1 ? `Duplicate ${n} items` : "Duplicate", accelerator: keys.accel("edit.duplicate"), enabled: !t.locked, action: () => window.dispatchEvent(new CustomEvent("pirosman-clip", { detail: "duplicate" })) },
       "sep",
-      { text: n > 1 ? `Delete ${n} items` : "Delete", accelerator: "Delete", enabled: !t.locked, action: () => run(api.deleteClips(sel, false)) },
-      { text: n > 1 ? `Ripple delete ${n} items` : "Ripple delete", accelerator: "Shift+Delete", enabled: !t.locked, action: () => run(api.deleteClips(sel, true)) },
+      { text: n > 1 ? `Delete ${n} items` : "Delete", accelerator: keys.accel("edit.delete"), enabled: !t.locked, action: () => run(api.deleteClips(sel, false)) },
+      { text: n > 1 ? `Ripple delete ${n} items` : "Ripple delete", accelerator: keys.accel("edit.rippleDelete"), enabled: !t.locked, action: () => run(api.deleteClips(sel, true)) },
       "sep",
       { text: "Move playhead to start", action: () => set({ playhead: it.start, playing: false }) },
       { text: "Move playhead to end", action: () => set({ playhead: end, playing: false }) },
@@ -569,20 +568,20 @@ export function Timeline({ compact = false }: { compact?: boolean }) {
     const t = trackAtClientY(e.clientY);
     showContextMenu(e, [
       { text: "Move playhead here", action: () => set({ playhead: at, playing: false }) },
-      { text: "Add marker here", accelerator: "M", action: () => run(api.addMarker(at)) },
+      { text: "Add marker here", accelerator: keys.accel("marker.add"), action: () => run(api.addMarker(at)) },
       { text: "Add title here…", enabled: t?.kind === "video" && !t.locked, action: () => t && addTitleAt(t.id, at) },
       "sep",
-      { text: "Set In here", accelerator: "I", action: () => run(api.setRange(at, mOut != null && mOut > at ? mOut : null)) },
-      { text: "Set Out here", accelerator: "O", action: () => run(api.setRange(mIn != null && mIn < at ? mIn : null, at)) },
-      { text: "Clear In/Out", enabled: mIn != null || mOut != null, action: () => run(api.setRange(null, null)) },
+      { text: "Set In here", accelerator: keys.accel("mark.in"), action: () => run(api.setRange(at, mOut != null && mOut > at ? mOut : null)) },
+      { text: "Set Out here", accelerator: keys.accel("mark.out"), action: () => run(api.setRange(mIn != null && mIn < at ? mIn : null, at)) },
+      { text: "Clear In/Out", accelerator: keys.accel("mark.clear"), enabled: mIn != null || mOut != null, action: () => run(api.setRange(null, null)) },
       "sep",
-      { text: "Cut all tracks at playhead", accelerator: "Ctrl+B", action: () => run(api.splitAt(playhead)) },
-      { text: view?.undo_label ? `Undo ${view.undo_label}` : "Undo", accelerator: "Ctrl+Z", enabled: !!view?.undo_label, action: () => run(api.undo()) },
-      { text: view?.redo_label ? `Redo ${view.redo_label}` : "Redo", accelerator: "Ctrl+Shift+Z", enabled: !!view?.redo_label, action: () => run(api.redo()) },
+      { text: "Cut all tracks at playhead", accelerator: keys.accel("edit.split"), action: () => run(api.splitAt(playhead)) },
+      { text: view?.undo_label ? `Undo ${view.undo_label}` : "Undo", accelerator: keys.accel("edit.undo"), enabled: !!view?.undo_label, action: () => run(api.undo()) },
+      { text: view?.redo_label ? `Redo ${view.redo_label}` : "Redo", accelerator: keys.accel("edit.redo"), enabled: !!view?.redo_label, action: () => run(api.redo()) },
       "sep",
-      { text: "Select all", accelerator: "Ctrl+A", action: () => set({ selection: [...allIds] }) },
-      { text: "Snapping", checked: snap, action: () => setSnap(!snap) },
-      { text: "Fit timeline", accelerator: "Shift+Z", action: () => set({ pxPerFrame: Math.max(0.05, Math.min(24, (scroll.width - 40) / Math.max(duration, 1))) }) },
+      { text: "Select all", accelerator: keys.accel("edit.selectAll"), action: () => set({ selection: [...allIds] }) },
+      { text: "Snapping", accelerator: keys.accel("tool.snap"), checked: snap, action: () => setSnap(!snap) },
+      { text: "Fit timeline", accelerator: keys.accel("view.zoomFit"), action: () => set({ pxPerFrame: Math.max(0.05, Math.min(24, (scroll.width - 40) / Math.max(duration, 1))) }) },
       "sep",
       ...addTrackItems,
     ]);
@@ -598,29 +597,29 @@ export function Timeline({ compact = false }: { compact?: boolean }) {
     ]);
 
   const toolButton = (t: Tool, Icon: typeof Scissors, title: string) => (
-    <button aria-pressed={tool === t} className={t === "blade" ? "blade" : ""} onClick={() => setTool(t)} title={title} aria-label={title.split(":")[0].replace(/ \(.\)$/, "")}><Icon size={14} /></button>
+    <button aria-pressed={tool === t} className={t === "blade" ? "blade" : ""} onClick={() => setTool(t)} title={keys.tip(title, `tool.${t}`)} aria-label={title.split(":")[0]}><Icon size={14} /></button>
   );
 
   return (
     <div className="panel tl" style={{ ["--track-h" as string]: `${TRACK_H}px` }}>
       <div className="tl-tools" role="toolbar" aria-label="Timeline tools">
         <div className="rail" role="group" aria-label="Edit tool">
-          {toolButton("select", MousePointer2, "Selection (V)")}
-          {toolButton("blade", Scissors, "Blade: click a clip to cut (B)")}
-          {toolButton("slip", ChevronsLeftRight, "Slip: drag to change which source frames show (Y)")}
-          {toolButton("slide", MoveHorizontal, "Slide: drag between neighbours, which absorb the move (U)")}
-          {toolButton("roll", Columns2, "Roll: drag a cut to move it between two clips (R)")}
+          {toolButton("select", MousePointer2, "Selection")}
+          {toolButton("blade", Scissors, "Blade: click a clip to cut")}
+          {toolButton("slip", ChevronsLeftRight, "Slip: drag to change which source frames show")}
+          {toolButton("slide", MoveHorizontal, "Slide: drag between neighbours, which absorb the move")}
+          {toolButton("roll", Columns2, "Roll: drag a cut to move it between two clips")}
         </div>
         <div className="rail" role="group" aria-label="Edit">
-          <button onClick={() => run(api.splitAt(playhead))} title="Cut all unlocked tracks at the playhead (Ctrl+B)" aria-label="Cut at playhead"><SquareSplitHorizontal size={14} /></button>
-          <button disabled={!selectedItems.length} onClick={() => run(api.deleteClips(selectedItems, false))} title="Delete selected (Delete)" aria-label="Delete selected"><Trash2 size={14} /></button>
-          <button disabled={!selectedItems.length} onClick={() => run(api.deleteClips(selectedItems, true))} title="Ripple delete: remove and close the gap (Shift+Delete)" aria-label="Ripple delete"><ArrowDownToLine size={14} style={{ transform: "rotate(-90deg)" }} /></button>
-          <button onClick={() => run(api.addMarker(playhead))} title="Add marker at the playhead (M)" aria-label="Add marker"><Bookmark size={14} /></button>
+          <button onClick={() => run(api.splitAt(playhead))} title={keys.tip("Cut all unlocked tracks at the playhead", "edit.split")} aria-label="Cut at playhead"><SquareSplitHorizontal size={14} /></button>
+          <button disabled={!selectedItems.length} onClick={() => run(api.deleteClips(selectedItems, false))} title={keys.tip("Delete selected", "edit.delete")} aria-label="Delete selected"><Trash2 size={14} /></button>
+          <button disabled={!selectedItems.length} onClick={() => run(api.deleteClips(selectedItems, true))} title={keys.tip("Ripple delete: remove and close the gap", "edit.rippleDelete")} aria-label="Ripple delete"><ArrowDownToLine size={14} style={{ transform: "rotate(-90deg)" }} /></button>
+          <button onClick={() => run(api.addMarker(playhead))} title={keys.tip("Add marker at the playhead", "marker.add")} aria-label="Add marker"><Bookmark size={14} /></button>
         </div>
         <div className="rail" role="group" aria-label="Snapping and history">
-          <button aria-pressed={snap} onClick={() => setSnap(!snap)} title={`Snapping ${snap ? "on" : "off"} (N)`} aria-label="Snapping"><Magnet size={14} /></button>
-          <button disabled={!view?.undo_label} onClick={() => run(api.undo())} title={view?.undo_label ? `Undo ${view.undo_label} (Ctrl+Z)` : "Nothing to undo"} aria-label="Undo"><Undo2 size={14} /></button>
-          <button disabled={!view?.redo_label} onClick={() => run(api.redo())} title={view?.redo_label ? `Redo ${view.redo_label} (Ctrl+Shift+Z)` : "Nothing to redo"} aria-label="Redo"><Redo2 size={14} /></button>
+          <button aria-pressed={snap} onClick={() => setSnap(!snap)} title={keys.tip(`Snapping ${snap ? "on" : "off"}`, "tool.snap")} aria-label="Snapping"><Magnet size={14} /></button>
+          <button disabled={!view?.undo_label} onClick={() => run(api.undo())} title={view?.undo_label ? keys.tip(`Undo ${view.undo_label}`, "edit.undo") : "Nothing to undo"} aria-label="Undo"><Undo2 size={14} /></button>
+          <button disabled={!view?.redo_label} onClick={() => run(api.redo())} title={view?.redo_label ? keys.tip(`Redo ${view.redo_label}`, "edit.redo") : "Nothing to redo"} aria-label="Redo"><Redo2 size={14} /></button>
         </div>
         <div className="rail" role="group" aria-label="Add">
           <button
@@ -636,12 +635,12 @@ export function Timeline({ compact = false }: { compact?: boolean }) {
         <span className="spacer" />
         {!compact && changes.size > 0 && <span className="label" style={{ color: "var(--marker)", marginRight: 18 }}>{changes.size} item{changes.size > 1 ? "s" : ""} marked since {view?.vcs?.head?.slice(0, 7)}</span>}
         <div className="zoom rail" role="group" aria-label="Zoom">
-          <button title="Zoom out (-)" aria-label="Zoom out" onClick={() => set({ pxPerFrame: Math.max(0.05, ppf / 1.25) })}><ZoomOut size={14} /></button>
+          <button title={keys.tip("Zoom out", "view.zoomOut")} aria-label="Zoom out" onClick={() => set({ pxPerFrame: Math.max(0.05, ppf / 1.25) })}><ZoomOut size={14} /></button>
           <input type="range" min={0} max={1} step={0.001} value={Math.log(ppf / 0.05) / Math.log(24 / 0.05)} aria-label="Timeline zoom" title="Timeline zoom (Ctrl+wheel over the timeline)"
             onChange={(e) => set({ pxPerFrame: 0.05 * Math.pow(24 / 0.05, Number(e.target.value)) })} />
-          <button title="Zoom in (+)" aria-label="Zoom in" onClick={() => set({ pxPerFrame: Math.min(24, ppf * 1.25) })}><ZoomIn size={14} /></button>
+          <button title={keys.tip("Zoom in", "view.zoomIn")} aria-label="Zoom in" onClick={() => set({ pxPerFrame: Math.min(24, ppf * 1.25) })}><ZoomIn size={14} /></button>
           <span className="readout num">{ppf >= 1 ? `${ppf.toFixed(1)}px/f` : `${(1 / ppf).toFixed(1)}f/px`}</span>
-          <button title="Fit timeline (Shift+Z)" aria-label="Fit timeline" onClick={() => set({ pxPerFrame: Math.max(0.05, Math.min(24, (scroll.width - 40) / Math.max(duration, 1))) })}><Maximize2 size={13} /></button>
+          <button title={keys.tip("Fit timeline", "view.zoomFit")} aria-label="Fit timeline" onClick={() => set({ pxPerFrame: Math.max(0.05, Math.min(24, (scroll.width - 40) / Math.max(duration, 1))) })}><Maximize2 size={13} /></button>
         </div>
       </div>
 

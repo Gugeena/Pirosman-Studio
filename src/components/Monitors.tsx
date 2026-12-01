@@ -10,6 +10,7 @@ import { attempt, infoMap, mediaMap, projectDuration, run, useUI } from "../lib/
 import { framesToSeconds, secondsToFrames, timecode } from "../lib/time";
 import { dbToLinear, dropStripsExcept, resumeAudio, setStrip, strip } from "../lib/audioEngine";
 import { grabStillFlow } from "../lib/actions";
+import { keyLabels, useKeyLabels } from "../lib/keys";
 import { fpsLabel } from "../lib/presets";
 
 /** Linear coefficients matching the export's FFmpeg `colorlevels` mapping. */
@@ -384,17 +385,20 @@ function ProgramCanvas({ project, media, infos, frame, playing, shuttle, grade, 
 function Transport(props: { frame: number; total: number; playing: boolean; rate: Project["settings"]["frame_rate"]; onSeek: (f: number) => void; onToggle: () => void; extra?: React.ReactNode }) {
   const { frame, total, rate, onSeek } = props;
   const step = Math.round(rate.num / rate.den);
+  const keys = useKeyLabels();
+  const shuttle = ([["reverse", "play.reverse"], ["stop", "play.stop"], ["forward", "play.forward"]] as const)
+    .flatMap(([what, id]) => (keys.label(id) ? [`${keys.label(id)} ${what}`] : [])).join(", ");
   return (
     <div className="transport">
       <span className="tc num">{timecode(frame, rate)}</span>
       <span className="spacer" />
-      <button className="btn icon ghost opt" title="Go to start (Home)" onClick={() => onSeek(0)}><ChevronFirst /></button>
-      <button className="btn icon ghost opt" title="Back 1 second (Shift+Left)" onClick={() => onSeek(Math.max(0, frame - step))}><StepBack /></button>
-      <button className="btn icon ghost" title="Previous frame (Left)" onClick={() => onSeek(Math.max(0, frame - 1))}><ChevronLeft /></button>
-      <button className="btn icon" title="Play / pause (Space). Shuttle: J reverse, K stop, L forward; press J or L again for 2× and 4×" onClick={() => { resumeAudio(); props.onToggle(); }} aria-pressed={props.playing}>{props.playing ? <Pause /> : <Play />}</button>
-      <button className="btn icon ghost" title="Next frame (Right)" onClick={() => onSeek(Math.min(total, frame + 1))}><ChevronRight /></button>
-      <button className="btn icon ghost opt" title="Forward 1 second (Shift+Right)" onClick={() => onSeek(Math.min(total, frame + step))}><StepForward /></button>
-      <button className="btn icon ghost opt" title="Go to end (End)" onClick={() => onSeek(total)}><ChevronLast /></button>
+      <button className="btn icon ghost opt" title={keys.tip("Go to start", "nav.start")} onClick={() => onSeek(0)}><ChevronFirst /></button>
+      <button className="btn icon ghost opt" title={keys.tip("Back 1 second", "nav.secondBack")} onClick={() => onSeek(Math.max(0, frame - step))}><StepBack /></button>
+      <button className="btn icon ghost" title={keys.tip("Previous frame", "nav.frameBack")} onClick={() => onSeek(Math.max(0, frame - 1))}><ChevronLeft /></button>
+      <button className="btn icon" title={`${keys.tip("Play / pause", "play.toggle")}${shuttle ? `. Shuttle: ${shuttle}; repeat for 2× and 4×` : ""}`} onClick={() => { resumeAudio(); props.onToggle(); }} aria-pressed={props.playing}>{props.playing ? <Pause /> : <Play />}</button>
+      <button className="btn icon ghost" title={keys.tip("Next frame", "nav.frameForward")} onClick={() => onSeek(Math.min(total, frame + 1))}><ChevronRight /></button>
+      <button className="btn icon ghost opt" title={keys.tip("Forward 1 second", "nav.secondForward")} onClick={() => onSeek(Math.min(total, frame + step))}><StepForward /></button>
+      <button className="btn icon ghost opt" title={keys.tip("Go to end", "nav.end")} onClick={() => onSeek(total)}><ChevronLast /></button>
       <span className="spacer" />
       {props.extra}
       <span className="tc dim num opt" title="Duration">{timecode(total, rate)}</span>
@@ -453,6 +457,7 @@ function MonitorButtons({ c }: { c?: MonitorChrome }) {
 // ------------------------------------------------------------- source monitor
 
 export function SourceMonitor({ chrome }: { chrome?: MonitorChrome }) {
+  const keys = useKeyLabels();
   const view = useUI((s) => s.view);
   const id = useUI((s) => s.sourceMediaId);
   const markIn = useUI((s) => s.markIn);
@@ -503,7 +508,7 @@ export function SourceMonitor({ chrome }: { chrome?: MonitorChrome }) {
 
   function edit(kind: "insert" | "overwrite") {
     if (!view) return;
-    if (!m) { useUI.getState().toast("error", "Select media in the pool first, then Insert (F9) or Overwrite (F10)."); return; }
+    if (!m) { useUI.getState().toast("error", `Select media in the pool first, then ${keyLabels().tip("Insert", "edit.insert")} or ${keyLabels().tip("Overwrite", "edit.overwrite")}.`); return; }
     const k = m.has_video ? "video" : "audio";
     const track = view.project.tracks.find((t) => t.kind === k && !t.locked);
     if (!track) { useUI.getState().toast("error", `No unlocked ${k} track.`); return; }
@@ -518,10 +523,10 @@ export function SourceMonitor({ chrome }: { chrome?: MonitorChrome }) {
         <span className="label" style={{ overflow: "hidden", textOverflow: "ellipsis" }}>Source{m && <> · <b>{m.name}</b></>}</span>
         <span className="spacer" />
         <MonitorButtons c={chrome} />
-        <button className={`btn small ${markIn != null ? "on" : "ghost"}`} disabled={!m || m.kind === "image"} onClick={() => set({ markIn: frame })} title={markIn != null ? `In at ${timecode(markIn, rate)} (I)` : "Mark in (I)"}>In</button>
-        <button className={`btn small ${markOut != null ? "on" : "ghost"}`} disabled={!m || m.kind === "image"} onClick={() => set({ markOut: Math.max(frame, (markIn ?? 0) + 1) })} title={markOut != null ? `Out at ${timecode(markOut, rate)} (O)` : "Mark out (O)"}>Out</button>
-        <button className="btn small" disabled={!m} onClick={() => edit("insert")} title="Insert at the playhead, rippling later clips right (F9)"><CornerDownRight /><span className="lbl">Insert</span></button>
-        <button className="btn small primary" disabled={!m} onClick={() => edit("overwrite")} title="Overwrite at the playhead (F10)"><Replace /><span className="lbl">Overwrite</span></button>
+        <button className={`btn small ${markIn != null ? "on" : "ghost"}`} disabled={!m || m.kind === "image"} onClick={() => set({ markIn: frame })} title={keys.tip(markIn != null ? `In at ${timecode(markIn, rate)}` : "Mark in", "mark.in")}>In</button>
+        <button className={`btn small ${markOut != null ? "on" : "ghost"}`} disabled={!m || m.kind === "image"} onClick={() => set({ markOut: Math.max(frame, (markIn ?? 0) + 1) })} title={keys.tip(markOut != null ? `Out at ${timecode(markOut, rate)}` : "Mark out", "mark.out")}>Out</button>
+        <button className="btn small" disabled={!m} onClick={() => edit("insert")} title={keys.tip("Insert at the playhead, rippling later clips right", "edit.insert")}><CornerDownRight /><span className="lbl">Insert</span></button>
+        <button className="btn small primary" disabled={!m} onClick={() => edit("overwrite")} title={keys.tip("Overwrite at the playhead", "edit.overwrite")}><Replace /><span className="lbl">Overwrite</span></button>
         {chrome?.onClose && <button className="btn icon small ghost mon-close" title="Close the source viewer (opening media in it brings it back)" aria-label="Close source viewer" onClick={chrome.onClose}><X /></button>}
       </div>
       <div className="monitor-stage">
@@ -547,6 +552,7 @@ export function TimelineMonitor({ title = "Program", gradeOverride, chrome }: { 
   const playhead = useUI((s) => s.playhead);
   const playing = useUI((s) => s.playing);
   const shuttle = useUI((s) => s.shuttle);
+  const mixDraft = useUI((s) => s.mixDraft);
   const previewFile = useUI((s) => s.previewFile);
   const render = useUI((s) => s.render);
   const set = useUI((s) => s.set);
@@ -634,7 +640,7 @@ export function TimelineMonitor({ title = "Program", gradeOverride, chrome }: { 
       const c = !rendered && !t.muted && (!soloing || t.solo) ? t.clips.find((c) => c.start <= playhead && playhead < clipEnd(c)) : undefined;
       const info = c ? infos.get(c.media_id) : undefined;
       setStrip(t.id, {
-        gainLinear: c ? dbToLinear(c.gain_db + (t.volume_db ?? 0)) * fadeOpacity(t, c, playhead) : 0,
+        gainLinear: c ? dbToLinear(c.gain_db + (mixDraft[t.id] ?? t.volume_db ?? 0)) * fadeOpacity(t, c, playhead) : 0,
         pan: t.pan ?? 0,
         low: t.eq_low_db ?? 0,
         mid: t.eq_mid_db ?? 0,
@@ -643,7 +649,7 @@ export function TimelineMonitor({ title = "Program", gradeOverride, chrome }: { 
       // Audio is silent while shuttling backwards (elements cannot play in reverse).
       syncEl(s.el, c && info?.preview && shuttle > 0 ? info.preview : null, c ? framesToSeconds(sourceFrameAt(c, playhead), rate) : 0, c ? speedOf(c) * shuttle : 1, !!c?.reversed);
     }
-  }, [playhead, playing, project, rendered, infos, shuttle]);
+  }, [playhead, playing, project, rendered, infos, shuttle, mixDraft]);
 
   useEffect(() => () => { dropStripsExcept(new Set()); }, []);
 

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 interface Tip { text: string; key: string | null; x: number; y: number; below: boolean }
 
-const SHORTCUT = /\s*\(((?:Ctrl|Shift|Alt|F\d+|Space|Del|Delete|Home|End|Enter|Esc|[A-Z0-9?=+\-/]|[IJKLMO](?: \/ [IJKLMO])?)(?:\+[^)]+)?)\)\s*$/;
+const SHORTCUT = /\s*\(((?:Ctrl|Shift|Alt|F\d+|Space|Del|Delete|Backspace|Insert|Home|End|PageUp|PageDown|Left|Right|Up|Down|Enter|Esc|[A-Z0-9?=+\-/\\[\];',.`])(?:\+[^)]+)?)\)\s*$/;
 
 function split(t: string): { text: string; key: string | null } {
   const m = t.match(SHORTCUT);

@@ -7,8 +7,10 @@ encoder libx265
 encoder mpeg4
 encoder prores_ks
 encoder dnxhd
+encoder libaom-av1
 encoder aac
 encoder pcm_s16le
+encoder flac
 encoder png
 encoder mjpeg
 encoder rawvideo
