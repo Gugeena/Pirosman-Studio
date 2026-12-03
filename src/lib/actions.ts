@@ -148,3 +148,16 @@ export async function grabStillFlow(frame: number) {
   const out = await attempt(api.grabStill(frame, path));
   if (out) useUI.getState().toast("ok", `Still saved: ${out}`);
 }
+
+/** Remove a media reference from the project (never the file on disk), or say why not. */
+export function removeMediaFlow(mediaId: string) {
+  const { view, toast } = useUI.getState();
+  const m = view?.project.media.find((x) => x.id === mediaId);
+  if (!view || !m) return;
+  const used = view.project.tracks.flatMap((t) => t.clips).filter((c) => c.media_id === mediaId).length;
+  if (used) {
+    toast("info", `${m.name} is used by ${used} clip${used === 1 ? "" : "s"} on the timeline. Delete ${used === 1 ? "that clip" : "those clips"} first, then remove it.`);
+    return;
+  }
+  void run(api.removeMedia(mediaId), `Removed ${m.name} from the project. The file on disk was not touched.`);
+}

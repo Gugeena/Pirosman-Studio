@@ -387,14 +387,7 @@ pub async fn relink_media(app: AppHandle, media_id: Uuid, path: String, allow_di
 
 #[tauri::command]
 pub fn remove_media(app: AppHandle, st: State<AppState>, media_id: Uuid) -> Res<View> {
-    edit(&app, &st, "Remove media", |p| {
-        let used = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.media_id == media_id).count();
-        if used > 0 {
-            return Err(CoreError::Invalid(format!("this media is used by {used} clip(s) on the timeline")));
-        }
-        p.media.retain(|m| m.id != media_id);
-        Ok(())
-    })
+    edit(&app, &st, "Remove media", |p| timeline::remove_media(p, media_id))
 }
 
 // ---------------------------------------------------------------- timeline
@@ -596,6 +589,11 @@ pub fn reorder_track(app: AppHandle, st: State<AppState>, track_id: Uuid, new_in
 
 #[tauri::command]
 pub fn render_plan(st: State<AppState>, settings: RenderSettings) -> Res<RenderPlan> {
+    // This runs on every settings change, so it must not search for FFmpeg (which starts
+    // it) each time. Without one the plan still shows; starting the render reports that.
+    if let Some(tools) = st.found_tools() {
+        render::check_encoders(&tools, &settings).map_err(e)?;
+    }
     let s = st.session.lock().unwrap();
     render::build_plan(&s.project, &settings, true).map_err(e)
 }
@@ -629,6 +627,7 @@ pub fn start_render(app: AppHandle, st: State<AppState>, settings: Option<Render
     } else {
         settings.ok_or("render settings are required")?
     };
+    render::check_encoders(&tools, &settings).map_err(e)?;
     let plan = render::build_plan(&project, &settings, true).map_err(e)?;
     if !preview && Path::new(&plan.output).exists() && !settings.overwrite {
         return Err(format!("{} already exists; enable overwrite or choose another name", plan.output));

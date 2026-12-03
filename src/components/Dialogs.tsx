@@ -4,6 +4,7 @@ import { api, type Diagnostics, type ResolveReport } from "../lib/api";
 import { connect, host, setMode, setMyName, useCollab } from "../lib/collab";
 import { BrandMark } from "./Chrome";
 import { FrameShape } from "./FrameShape";
+import { KeyboardSettings } from "./KeyboardSettings";
 import { PRESETS, RATES, fpsLabel } from "../lib/presets";
 import { attempt, run, useUI } from "../lib/store";
 
@@ -154,17 +155,6 @@ function DirtySwitchDialog({ branch, onClose }: { branch: string; onClose: () =>
   );
 }
 
-const SHORTCUTS: [string, string][] = [
-  ["Space / K", "Play or pause the timeline"], ["Left / Right", "Previous / next frame"], ["Shift+Left / Right", "Back / forward one second"],
-  ["Home / End", "Start / end of timeline"], ["I / O", "Mark in / out on the active viewer (source clip or timeline range)"], ["Alt+X", "Clear the timeline in/out range"],
-  ["F9 / F10", "Insert / overwrite the source range at the playhead"], ["M", "Add a marker at the playhead"],
-  ["Ctrl+C / Ctrl+V / Ctrl+D", "Copy / paste at playhead / duplicate selected clips"],
-  ["Ctrl+B", "Cut all tracks at the playhead"], ["B / A", "Blade tool / selection tool"], ["Delete", "Delete selected clips"], ["Shift+Delete", "Ripple delete"],
-  ["Ctrl+Shift+C", "Commit a revision"], ["?", "This list"],
-  ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"], ["= / -", "Zoom timeline in / out"], ["Shift+Z", "Fit timeline"],
-  ["Ctrl+S / Ctrl+Shift+S", "Save / save as"], ["Ctrl+O / Ctrl+N", "Open / new project"], ["Ctrl+I", "Import media"],
-  ["Shift+1…5", "Media, Edit, Color, Revisions, Deliver"], ["Ctrl+Enter", "Commit (on the Revisions page)"],
-];
 
 export function DialogHost() {
   const dialog = useUI((s) => s.dialog);
@@ -180,7 +170,7 @@ export function DialogHost() {
   if (dialog.kind === "ffmpeg") return <FfmpegDialog onClose={close} />;
   return (
     <Dialog title="Keyboard shortcuts" onClose={close}>
-      <table className="tbl"><tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td className="num strong" style={{ whiteSpace: "nowrap" }}>{k}</td><td>{d}</td></tr>)}</tbody></table>
+      <KeyboardSettings />
     </Dialog>
   );
 }

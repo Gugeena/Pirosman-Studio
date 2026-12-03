@@ -52,6 +52,8 @@ Two Linux downloads are built from the same source:
 
 Both have been tested on Ubuntu 26.04 (under WSL2): import, thumbnails, video preview, export, save and reopen, including paths with spaces and non-ASCII characters. The Linux CI workflow builds both on Ubuntu 22.04 and launch-tests them. Other distributions have not been tested. The bundled FFmpeg needs glibc 2.28 or newer. The AppImage is large (about 300 MB) because it carries FFmpeg, WebKitGTK and GStreamer.
 
+The newer AV1 and FLAC export, mixer faders, remappable shortcuts, Media Pool deletion and context-menu positioning have not been tried on a Linux desktop yet.
+
 ### 4. Media processing
 
 Pirosman Studio uses FFmpeg and FFprobe to read media information, preview video and export.
@@ -163,7 +165,7 @@ For Live Sync, both computers must be on the same local network. If needed, allo
 
 ### Audio
 
-- Audio track mixer;
+- Audio track mixer with vertical faders on a dB scale (drag, or arrow keys and Page Up/Down; Shift for fine control; double-click for 0 dB);
 - Level and pan;
 - Three-band equalizer;
 - Mute and Solo;
@@ -171,8 +173,8 @@ For Live Sync, both computers must be on the same local network. If needed, allo
 
 ### Export and rendering
 
-- H.264, HEVC, MPEG-4, ProRes and DNxHR video formats;
-- WAV and M4A audio formats;
+- H.264, HEVC, AV1, MPEG-4, ProRes and DNxHR video formats (AV1 uses libaom, with a speed setting; it encodes much more slowly than H.264);
+- WAV, M4A and FLAC (lossless, 24-bit) audio formats; FLAC audio can also go with video in MP4 or MKV;
 - Cancellable export with progress display;
 - Preview the FFmpeg command and filter graph before rendering;
 - Technical verification of the exported file with FFprobe;
@@ -188,7 +190,7 @@ For Live Sync, both computers must be on the same local network. If needed, allo
 ## Interface and workflow
 
 - **Five pages:** Media, Edit, Color, Revisions and Deliver, reachable from the bottom navigation bar or with `Shift+1`–`Shift+5`.
-- **Keyboard shortcuts:** about 50 shortcuts and mouse actions. Press `?` to see the full list. Single-key shortcuts do not work while you are typing in a text field.
+- **Keyboard shortcuts:** remappable, with a DaVinci Resolve style layout. Press `?`, or open `Project Hub → Settings → Keyboard Shortcuts`.
 - **Windows context menus:** right-click menus, including Cut, Copy and Paste in text fields.
 - **Menu bar:** File, Edit, Timeline, Revisions and Help.
 - **Named Undo/Redo:** for example `Undo Trim clip`, with up to 200 steps of history.
@@ -281,10 +283,13 @@ Checks and tests. In a fresh checkout, run `npm run fetch-ffmpeg` and `npm run b
 ```bash
 npm ci
 npm run typecheck
+npm test
 npm run fetch-ffmpeg
 npm run build:ofx
 cargo test --workspace
 ```
+
+`npm test` needs Node.js 22.6 or newer.
 
 The FFmpeg integration tests are skipped when no FFmpeg is found. To force them to run against the bundled FFmpeg, set `PIROSMAN_TEST_BUNDLED_DIR` (the FFmpeg folder) and `PIROSMAN_TEST_REQUIRE_BUNDLED`; a missing or rejected FFmpeg then fails the tests instead of skipping them. The OpenFX render test additionally needs debug builds of `pirosman-ofxhost` and `pirosman-ofx-samples`. In PowerShell:
 
@@ -318,9 +323,24 @@ The FFmpeg bundled in the Windows installer, the portable version and the Linux 
 
 ## Keyboard shortcuts
 
-**Press `?` in Pirosman Studio to see all keyboard shortcuts.**
+**Press `?` in Pirosman Studio to see and change the keyboard shortcuts** (also in `Project Hub → Settings`). The tables below are the default layout.
 
-Single-key shortcuts do not work while you are typing in a text field.
+- Click a shortcut to replace it, or use `+` to add a second one. If the key is taken, you are asked before it moves. Changes are saved on this computer.
+- Shortcuts do not fire while a dialog is open or while you type; the file commands (`Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S`, `Ctrl+I`) still work from a text field. `Esc` and `Ctrl+Enter` cannot be changed.
+
+There is also a **DaVinci Resolve style** layout. It differs from the default like this:
+
+| Action | Resolve style |
+|---|---|
+| Media / Edit / Color / Deliver page | `Shift+2` / `Shift+4` / `Shift+6` / `Shift+8` |
+| Cut at the playhead | `Ctrl+B` or `Ctrl+\` |
+| Redo | `Ctrl+Shift+Z` only |
+| Selection tool | `A` only |
+| Zoom in / out | `Ctrl+=` / `Ctrl+-` |
+| Deselect all | `Ctrl+Shift+A` |
+| Slip tool, Slide tool, Revisions page | no key (Resolve uses `Y`, `U` and `Shift+4` for other things) |
+
+Pirosman does not have every Resolve command; the app lists the missing ones. The mappings come from Blackmagic's [DaVinci Resolve 11 shortcut guide](https://documents.blackmagicdesign.com/UserManuals/DaVinci-Resolve-15-Keyboard-Shortcuts.pdf) and a third-party [21.1 sheet](https://davinciresolveclub.com/content/files/2026/09/davinci-resolve-21-1-keyboard-shortcuts-cheat-sheet.pdf). The page keys come from third-party guides only.
 
 ### Project and files
 
@@ -376,15 +396,15 @@ Single-key shortcuts do not work while you are typing in a text field.
 | `Ctrl+V` | Paste clips at the playhead |
 | `Ctrl+D` | Duplicate selected clips |
 | `Ctrl+A` | Select all clips |
-| `Delete` / `Backspace` | Delete selected clips |
-| `Shift+Delete` | Ripple Delete: delete the clip and close the gap |
+| `Delete` / `Backspace` | Delete selected clips. With the Media Pool focused: remove the selected media from the project (never the file; refused while clips use it) |
+| `Shift+Delete` / `Shift+Backspace` | Ripple Delete: delete the clip and close the gap |
 | `Esc` | Clear the selection / close a dialog or menu |
 
 ### Timeline tools
 
 | Shortcut | Action |
 |---|---|
-| `A` | Selection tool |
+| `V` or `A` | Selection tool |
 | `B` | Blade tool; press again to return to the selection tool |
 | `Y` | Slip tool |
 | `U` | Slide tool |

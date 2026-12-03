@@ -115,6 +115,12 @@ impl AppState {
         ofx::prepare(tools, &jobs, cancel, progress)
     }
 
+    /// FFmpeg if it has already been found. Unlike [`Self::tools`] this never searches,
+    /// so it never starts a program.
+    pub fn found_tools(&self) -> Option<Tools> {
+        self.tools.lock().unwrap().clone()
+    }
+
     pub fn tools(&self) -> CoreResult<Tools> {
         let mut t = self.tools.lock().unwrap();
         if t.is_none() {

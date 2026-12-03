@@ -14,6 +14,8 @@ import { PRESETS, fpsLabel } from "../lib/presets";
 import { bytes, relTime, shortDuration } from "../lib/time";
 import { BrandMark } from "../components/Chrome";
 import { FrameShape } from "../components/FrameShape";
+import { KeyboardSettings } from "../components/KeyboardSettings";
+import { useKeyLabels } from "../lib/keys";
 
 const NAV: { id: HubSection; label: string; icon: typeof FolderOpen }[] = [
   { id: "projects", label: "Projects", icon: FolderOpen },
@@ -44,6 +46,7 @@ function EngineStatus() {
 }
 
 export function ProjectHub() {
+  const keys = useKeyLabels();
   const section = useUI((s) => s.hubSection);
   const view = useUI((s) => s.view);
   const set = useUI((s) => s.set);
@@ -57,8 +60,8 @@ export function ProjectHub() {
           <div><b>Pirosman</b><span>Studio</span><span className="ver" title="Media is fingerprinted with SHA-256 and referenced in place, never copied">v{APP_VERSION} · SHA-256</span></div>
         </div>
         <div className="hub-side-actions">
-          <button className="btn primary" onClick={() => set({ dialog: { kind: "new" } })} title="New project (Ctrl+N)"><Plus />New project</button>
-          <button className="btn" onClick={openProjectFlow} title="Open a .pirosman project (Ctrl+O)"><FolderOpen />Open project…</button>
+          <button className="btn primary" onClick={() => set({ dialog: { kind: "new" } })} title={keys.tip("New project", "file.new")}><Plus />New project</button>
+          <button className="btn" onClick={openProjectFlow} title={keys.tip("Open a .pirosman project", "file.open")}><FolderOpen />Open project…</button>
         </div>
         {hasWork && view && (
           <button className="hub-resume" onClick={() => set({ screen: "editor" })} title="Return to the editor without closing anything">
@@ -367,11 +370,11 @@ function SettingsSection() {
           <div><b>Cache and storage</b><p className="note">Proxies, thumbnails and previews.</p></div>
           <button className="btn small" onClick={() => set({ hubSection: "storage" })}><HardDrive />Open Storage</button>
         </div>
-        <div className="set-row">
-          <div><b>Keyboard shortcuts</b><p className="note">50 shortcuts for playback, marking, editing and tools.</p></div>
-          <button className="btn small" onClick={() => set({ dialog: { kind: "shortcuts" } })}><Keyboard />Show list</button>
-        </div>
       </div>
+      <section aria-labelledby="set-keys">
+        <h2 id="set-keys" className="keys-head"><Keyboard size={15} />Keyboard Shortcuts</h2>
+        <KeyboardSettings />
+      </section>
     </div>
   );
 }

@@ -13,6 +13,8 @@ import { ProjectHub } from "./hub/ProjectHub";
 import { MenuBar, PageSwitcher, Toasts } from "./components/Chrome";
 import { DialogHost } from "./components/Dialogs";
 import { showContextMenu, showTextFieldMenu } from "./lib/contextMenu";
+import { actionById, actionFor, chordFromEvent, shortcutAllowed, type ActionId } from "./lib/keymap";
+import { keyLabels, useKeys } from "./lib/keys";
 import { MediaWorkspace } from "./workspaces/MediaWorkspace";
 import { EditWorkspace } from "./workspaces/EditWorkspace";
 import { ColorWorkspace } from "./workspaces/ColorWorkspace";
@@ -21,10 +23,6 @@ import { DeliverWorkspace } from "./workspaces/DeliverWorkspace";
 
 const PAGES: Page[] = ["media", "edit", "color", "revisions", "deliver"];
 
-function isTyping(e: KeyboardEvent) {
-  const t = e.target as HTMLElement | null;
-  return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-}
 
 /** Clipboard verbs shared by keys, the Edit menu and the clip context menu. */
 async function clipboard(kind: string) {
@@ -37,6 +35,70 @@ async function clipboard(kind: string) {
   else if (kind === "duplicate" && s.selection.length) run(api.duplicateItems(s.selection));
 }
 
+const toSource = (detail: string) => window.dispatchEvent(new CustomEvent("pirosman-source", { detail }));
+
+/** What each keyboard action does. Keys are assigned in lib/keymap.ts. */
+async function perform(id: ActionId) {
+  const s = useUI.getState();
+  const v = s.view;
+  if (!v) return;
+  const timelineMarks = s.activeMonitor === "timeline" || (s.page !== "edit" && s.page !== "media");
+  const total = projectDuration(v);
+  const sec = Math.round(v.project.settings.frame_rate.num / v.project.settings.frame_rate.den);
+  const seek = (f: number) => s.set({ playing: false, playhead: Math.max(0, Math.min(total, f)) });
+  // J/L shuttle: repeating doubles the speed (1×, 2×, 4×).
+  const shuttle = (dir: 1 | -1) => s.set(s.playing && s.shuttle * dir > 0 ? { shuttle: dir * Math.min(4, Math.abs(s.shuttle) * 2) } : { playing: true, shuttle: dir });
+  switch (id) {
+    case "file.new": if (await confirmDiscard()) s.set({ dialog: { kind: "new" } }); break;
+    case "file.open": openProjectFlow(); break;
+    case "file.save": saveFlow(false); break;
+    case "file.saveAs": saveFlow(true); break;
+    case "file.import": importFlow(); break;
+    case "vcs.commit": if (v.path) s.set({ dialog: { kind: "commit" } }); else s.toast("info", "Save the project first: revisions live next to the .pirosman file."); break;
+    case "help.shortcuts": s.set({ dialog: { kind: "shortcuts" } }); break;
+    case "page.media": case "page.edit": case "page.color": case "page.revisions": case "page.deliver":
+      s.set({ page: id.slice(5) as Page }); break;
+    case "play.toggle": s.set({ playing: !s.playing, shuttle: 1 }); break;
+    case "play.stop": s.set({ playing: false, shuttle: 1 }); break;
+    case "play.forward": shuttle(1); break;
+    case "play.reverse": shuttle(-1); break;
+    case "nav.frameBack": seek(s.playhead - 1); break;
+    case "nav.frameForward": seek(s.playhead + 1); break;
+    case "nav.secondBack": seek(s.playhead - sec); break;
+    case "nav.secondForward": seek(s.playhead + sec); break;
+    case "nav.start": seek(0); break;
+    case "nav.end": seek(total); break;
+    case "mark.in":
+      if (timelineMarks) run(api.setRange(s.playhead, v.project.mark_out != null && v.project.mark_out > s.playhead ? v.project.mark_out : null));
+      else toSource("in");
+      break;
+    case "mark.out":
+      if (timelineMarks) run(api.setRange(v.project.mark_in != null && v.project.mark_in < s.playhead ? v.project.mark_in : null, Math.max(1, s.playhead)));
+      else toSource("out");
+      break;
+    case "mark.clear": run(api.setRange(null, null)); break;
+    case "marker.add": run(api.addMarker(s.playhead)); break;
+    case "edit.insert": toSource("insert"); break;
+    case "edit.overwrite": toSource("overwrite"); break;
+    case "edit.undo": if (v.undo_label) run(api.undo()); break;
+    case "edit.redo": if (v.redo_label) run(api.redo()); break;
+    case "edit.split": run(api.splitAt(s.playhead)); break;
+    case "edit.copy": clipboard("copy"); break;
+    case "edit.paste": clipboard("paste"); break;
+    case "edit.duplicate": clipboard("duplicate"); break;
+    case "edit.selectAll": s.set({ selection: v.project.tracks.flatMap((t) => t.clips.map((c) => c.id)) }); break;
+    case "edit.deselect": s.set({ selection: [] }); break;
+    case "edit.delete": if (s.selection.length) run(api.deleteClips(s.selection, false)); break;
+    case "edit.rippleDelete": if (s.selection.length) run(api.deleteClips(s.selection, true)); break;
+    case "tool.select": case "tool.blade": case "tool.slip": case "tool.slide": case "tool.roll": case "tool.snap":
+      window.dispatchEvent(new CustomEvent("pirosman-tool", { detail: id })); break;
+    case "view.zoomIn": s.set({ pxPerFrame: Math.min(24, s.pxPerFrame * 1.25) }); break;
+    case "view.zoomOut": s.set({ pxPerFrame: Math.max(0.05, s.pxPerFrame / 1.25) }); break;
+    case "view.zoomFit": window.dispatchEvent(new CustomEvent("pirosman-fit")); break;
+    case "pool.remove": break; // handled by the Media Pool while it has focus
+  }
+}
+
 function useGlobalKeys() {
   useEffect(() => {
     const h = (e: Event) => void clipboard((e as CustomEvent<string>).detail);
@@ -44,64 +106,24 @@ function useGlobalKeys() {
     return () => window.removeEventListener("pirosman-clip", h);
   }, []);
   useEffect(() => {
-    const h = async (e: KeyboardEvent) => {
+    const h = (e: KeyboardEvent) => {
       const s = useUI.getState();
-      const v = s.view;
-      if (!v) return;
-      const ctrl = e.ctrlKey || e.metaKey;
-      const k = e.key.toLowerCase();
-      if (ctrl && k === "s") { e.preventDefault(); saveFlow(e.shiftKey); return; }
-      if (ctrl && k === "o") { e.preventDefault(); openProjectFlow(); return; }
-      if (ctrl && k === "n") { e.preventDefault(); if (await confirmDiscard()) s.set({ dialog: { kind: "new" } }); return; }
-      // The Project Hub only takes the project-level shortcuts above.
-      if (s.screen === "hub") return;
-      if (ctrl && k === "i") { e.preventDefault(); importFlow(); return; }
-      if (isTyping(e) || s.dialog) return;
-      if (ctrl && (k === "z" || k === "y")) {
-        e.preventDefault();
-        if (k === "y" || e.shiftKey) { if (v.redo_label) run(api.redo()); } else if (v.undo_label) run(api.undo());
+      if (!s.view || e.defaultPrevented || e.isComposing) return;
+      const chord = chordFromEvent(e);
+      if (!chord) return;
+      const id = actionFor(useKeys.getState().map, chord) ?? (chord === "Escape" ? "edit.deselect" : null);
+      if (!id) return;
+      const action = actionById(id);
+      // The Project Hub only takes the project-level shortcuts.
+      if (s.screen === "hub" && !action.hub) return;
+      const t = e.target as HTMLInputElement | null;
+      if (!shortcutAllowed(action, chord, { tag: t?.tagName ?? "", type: t?.type, editable: t?.isContentEditable, role: t?.getAttribute?.("role") }, !!s.dialog)) {
+        // A blocked file shortcut must not open the web view's own Save / Open page dialog.
+        if (action.anywhere && chord.startsWith("Ctrl+") && s.dialog) e.preventDefault();
         return;
       }
-      if (ctrl && k === "b") { e.preventDefault(); run(api.splitAt(s.playhead)); return; }
-      if (ctrl && e.shiftKey && k === "c") { e.preventDefault(); if (v.path) s.set({ dialog: { kind: "commit" } }); else s.toast("info", "Save the project first: revisions live next to the .pirosman file."); return; }
-      if (ctrl && k === "c") { e.preventDefault(); clipboard("copy"); return; }
-      if (ctrl && k === "v") { e.preventDefault(); clipboard("paste"); return; }
-      if (ctrl && k === "d") { e.preventDefault(); clipboard("duplicate"); return; }
-      if (ctrl && k === "a") { e.preventDefault(); s.set({ selection: v.project.tracks.flatMap((t) => t.clips.map((c) => c.id)) }); return; }
-      if (e.shiftKey && /^Digit[1-5]$/.test(e.code)) { e.preventDefault(); s.set({ page: PAGES[Number(e.code.slice(5)) - 1] }); return; }
-      if (e.altKey && k === "x") { e.preventDefault(); run(api.setRange(null, null)); return; }
-      if (ctrl || e.altKey) return;
-      const timelineMarks = s.activeMonitor === "timeline" || s.page !== "edit" && s.page !== "media";
-      const total = projectDuration(v);
-      const sec = Math.round(v.project.settings.frame_rate.num / v.project.settings.frame_rate.den);
-      switch (e.key) {
-        // J/K/L shuttle: repeated J or L doubles the speed (1×, 2×, 4×) backwards or forwards.
-        case " ": e.preventDefault(); s.set({ playing: !s.playing, shuttle: 1 }); break;
-        case "k": case "K": s.set({ playing: false, shuttle: 1 }); break;
-        case "l": case "L": s.set(s.playing && s.shuttle > 0 ? { shuttle: Math.min(4, s.shuttle * 2) } : { playing: true, shuttle: 1 }); break;
-        case "j": case "J": s.set(s.playing && s.shuttle < 0 ? { shuttle: Math.max(-4, s.shuttle * 2) } : { playing: true, shuttle: -1 }); break;
-        case "ArrowLeft": e.preventDefault(); s.set({ playing: false, playhead: Math.max(0, s.playhead - (e.shiftKey ? sec : 1)) }); break;
-        case "ArrowRight": e.preventDefault(); s.set({ playing: false, playhead: Math.min(total, s.playhead + (e.shiftKey ? sec : 1)) }); break;
-        case "Home": s.set({ playhead: 0, playing: false }); break;
-        case "End": s.set({ playhead: total, playing: false }); break;
-        case "Delete": case "Backspace": if (s.selection.length) run(api.deleteClips(s.selection, e.shiftKey)); break;
-        case "i": case "I":
-          if (timelineMarks) run(api.setRange(s.playhead, v.project.mark_out != null && v.project.mark_out > s.playhead ? v.project.mark_out : null));
-          else window.dispatchEvent(new CustomEvent("pirosman-source", { detail: "in" }));
-          break;
-        case "o": case "O":
-          if (timelineMarks) run(api.setRange(v.project.mark_in != null && v.project.mark_in < s.playhead ? v.project.mark_in : null, Math.max(1, s.playhead)));
-          else window.dispatchEvent(new CustomEvent("pirosman-source", { detail: "out" }));
-          break;
-        case "m": case "M": run(api.addMarker(s.playhead)); break;
-        case "F9": e.preventDefault(); window.dispatchEvent(new CustomEvent("pirosman-source", { detail: "insert" })); break;
-        case "F10": e.preventDefault(); window.dispatchEvent(new CustomEvent("pirosman-source", { detail: "overwrite" })); break;
-        case "=": case "+": s.set({ pxPerFrame: Math.min(24, s.pxPerFrame * 1.25) }); break;
-        case "-": s.set({ pxPerFrame: Math.max(0.05, s.pxPerFrame / 1.25) }); break;
-        case "Z": if (e.shiftKey) window.dispatchEvent(new CustomEvent("pirosman-fit")); break;
-        case "?": s.set({ dialog: { kind: "shortcuts" } }); break;
-        case "Escape": s.set({ selection: [] }); break;
-      }
+      e.preventDefault();
+      void perform(id);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
@@ -117,14 +139,15 @@ function useNativeContextMenu() {
       if (t.closest("input:not([type=range]):not([type=checkbox]), textarea")) { showTextFieldMenu(e); return; }
       const s = useUI.getState();
       const v = s.view;
+      const keys = keyLabels();
       showContextMenu(e, [
-        { text: v?.undo_label ? `Undo ${v.undo_label}` : "Undo", accelerator: "Ctrl+Z", enabled: !!v?.undo_label, action: () => run(api.undo()) },
-        { text: v?.redo_label ? `Redo ${v.redo_label}` : "Redo", accelerator: "Ctrl+Shift+Z", enabled: !!v?.redo_label, action: () => run(api.redo()) },
+        { text: v?.undo_label ? `Undo ${v.undo_label}` : "Undo", accelerator: keys.accel("edit.undo"), enabled: !!v?.undo_label, action: () => run(api.undo()) },
+        { text: v?.redo_label ? `Redo ${v.redo_label}` : "Redo", accelerator: keys.accel("edit.redo"), enabled: !!v?.redo_label, action: () => run(api.redo()) },
         "sep",
-        { text: "Import media…", accelerator: "Ctrl+I", action: importFlow },
-        { text: "Save", accelerator: "Ctrl+S", action: () => saveFlow(false) },
+        { text: "Import media…", accelerator: keys.accel("file.import"), action: importFlow },
+        { text: "Save", accelerator: keys.accel("file.save"), action: () => saveFlow(false) },
         "sep",
-        { text: "Go to page", submenu: PAGES.map((p, i) => ({ text: p[0].toUpperCase() + p.slice(1), accelerator: `Shift+${i + 1}`, checked: s.page === p, action: () => s.set({ page: p }) })) },
+        { text: "Go to page", submenu: PAGES.map((p) => ({ text: p[0].toUpperCase() + p.slice(1), accelerator: keys.accel(`page.${p}`), checked: s.page === p, action: () => s.set({ page: p }) })) },
         { text: "Keyboard shortcuts", action: () => s.set({ dialog: { kind: "shortcuts" } }) },
       ]);
     };

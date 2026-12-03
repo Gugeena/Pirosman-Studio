@@ -62,7 +62,7 @@ pub fn tool_report() -> ToolReport {
         Ok(Discovery { tools: t, source, warning, .. }) => {
             let enc = command(&t.ffmpeg).args(["-hide_banner", "-encoders"]).output().ok();
             let listing = enc.map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
-            let encoders = ["libx264", "libx265", "mpeg4", "prores_ks", "dnxhd", "aac", "pcm_s16le"]
+            let encoders = ["libx264", "libx265", "libaom-av1", "mpeg4", "prores_ks", "dnxhd", "aac", "pcm_s16le", "flac"]
                 .iter()
                 .filter(|e| listing.lines().any(|l| l.split_whitespace().nth(1) == Some(**e)))
                 .map(|s| s.to_string())

@@ -136,11 +136,14 @@ export interface MergeView {
 }
 export interface VcsState { branches: BranchInfo[]; log: RevisionSummary[]; current: string; dirty: boolean; merge: MergeView | null }
 
-export type VideoCodec = "h264" | "hevc" | "mpeg4" | "prores" | "dnxhr" | "png" | "none";
-export type AudioCodec = "aac" | "pcm" | "none";
+export type VideoCodec = "h264" | "hevc" | "mpeg4" | "prores" | "dnxhr" | "av1" | "png" | "none";
+export type AudioCodec = "aac" | "pcm" | "flac" | "none";
+export type EncodeSpeed = "fast" | "balanced" | "slow";
 export interface RenderSettings {
   output: string; width: number; height: number; frame_rate: Rational; video_codec: VideoCodec; quality: number;
   audio_codec: AudioCodec; audio_bitrate_kbps: number; sample_rate: number; overwrite: boolean;
+  /** AV1 encoding effort. */
+  speed: EncodeSpeed;
   range_in?: number | null; range_out?: number | null;
 }
 export interface RenderPlan {

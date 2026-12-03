@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::error::{CoreError, CoreResult};
 use crate::media::{command, ffprobe_json, media_status, MediaStatus, Tools};
@@ -47,6 +47,7 @@ pub enum VideoCodec {
     Mpeg4,
     Prores,
     Dnxhr,
+    Av1,
     /// A single PNG frame (Grab Still).
     Png,
     /// Audio-only export.
@@ -58,7 +59,46 @@ pub enum VideoCodec {
 pub enum AudioCodec {
     Aac,
     Pcm,
+    Flac,
     None,
+}
+
+impl VideoCodec {
+    /// The FFmpeg encoder this codec is written with.
+    pub fn encoder(self) -> Option<&'static str> {
+        match self {
+            VideoCodec::H264 => Some("libx264"),
+            VideoCodec::Hevc => Some("libx265"),
+            VideoCodec::Mpeg4 => Some("mpeg4"),
+            VideoCodec::Prores => Some("prores_ks"),
+            VideoCodec::Dnxhr => Some("dnxhd"),
+            // libaom rather than SVT-AV1: it is the AV1 encoder in both pinned builds.
+            VideoCodec::Av1 => Some("libaom-av1"),
+            VideoCodec::Png => Some("png"),
+            VideoCodec::None => None,
+        }
+    }
+}
+
+impl AudioCodec {
+    pub fn encoder(self) -> Option<&'static str> {
+        match self {
+            AudioCodec::Aac => Some("aac"),
+            AudioCodec::Pcm => Some("pcm_s16le"),
+            AudioCodec::Flac => Some("flac"),
+            AudioCodec::None => None,
+        }
+    }
+}
+
+/// Encoding effort for AV1: slower means smaller files at the same quality.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EncodeSpeed {
+    Fast,
+    #[default]
+    Balanced,
+    Slow,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,8 +108,11 @@ pub struct RenderSettings {
     pub height: u32,
     pub frame_rate: Rational,
     pub video_codec: VideoCodec,
-    /// H.264/HEVC CRF (0–51) or MPEG-4 qscale (1–31); ignored for ProRes/DNxHR.
+    /// H.264/HEVC CRF (0–51), AV1 CRF (0–63) or MPEG-4 qscale (1–31); ignored for ProRes/DNxHR.
     pub quality: u32,
+    /// AV1 only.
+    #[serde(default)]
+    pub speed: EncodeSpeed,
     pub audio_codec: AudioCodec,
     pub audio_bitrate_kbps: u32,
     pub sample_rate: u32,
@@ -90,6 +133,7 @@ impl RenderSettings {
             frame_rate: p.settings.frame_rate,
             video_codec: VideoCodec::H264,
             quality: 20,
+            speed: EncodeSpeed::Balanced,
             audio_codec: AudioCodec::Aac,
             audio_bitrate_kbps: 192,
             sample_rate: p.settings.sample_rate,
@@ -110,6 +154,7 @@ impl RenderSettings {
         match self.video_codec {
             VideoCodec::H264 | VideoCodec::Hevc if self.quality > 51 => return Err(CoreError::Invalid("CRF must be 0–51".into())),
             VideoCodec::Mpeg4 if !(1..=31).contains(&self.quality) => return Err(CoreError::Invalid("MPEG-4 quality must be 1–31".into())),
+            VideoCodec::Av1 if self.quality > 63 => return Err(CoreError::Invalid("AV1 CRF must be 0–63".into())),
             _ => {}
         }
         if self.video_codec == VideoCodec::None && self.audio_codec == AudioCodec::None {
@@ -124,8 +169,10 @@ impl RenderSettings {
             (VideoCodec::Mpeg4, _) => &["mp4", "avi", "mkv"],
             (VideoCodec::Prores, _) => &["mov"],
             (VideoCodec::Dnxhr, _) => &["mov", "mxf"],
+            (VideoCodec::Av1, _) => &["mp4", "mkv"],
             (VideoCodec::Png, _) => &["png"],
             (VideoCodec::None, AudioCodec::Pcm) => &["wav"],
+            (VideoCodec::None, AudioCodec::Flac) => &["flac"],
             (VideoCodec::None, _) => &["m4a", "aac"],
         };
         if !allowed.contains(&ext.as_str()) {
@@ -136,6 +183,9 @@ impl RenderSettings {
         }
         if self.audio_codec == AudioCodec::Pcm && ext == "mp4" {
             return Err(CoreError::Invalid("PCM audio is not supported in .mp4; use .mov or .mkv".into()));
+        }
+        if self.audio_codec == AudioCodec::Flac && self.video_codec != VideoCodec::None && !["mp4", "mkv"].contains(&ext.as_str()) {
+            return Err(CoreError::Invalid("FLAC audio with video needs .mp4 or .mkv".into()));
         }
         Ok(())
     }
@@ -652,12 +702,28 @@ pub fn build_plan_with(p: &Project, s: &RenderSettings, check_files: bool, pre: 
         VideoCodec::Mpeg4 => args.extend(["-c:v", "mpeg4", "-q:v", &q, "-pix_fmt", "yuv420p"].map(String::from)),
         VideoCodec::Prores => args.extend(["-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le"].map(String::from)),
         VideoCodec::Dnxhr => args.extend(["-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p"].map(String::from)),
+        VideoCodec::Av1 => {
+            // Constant quality (`-b:v 0`). libaom's default effort (1) is unusably slow.
+            let effort: &[&str] = match s.speed {
+                EncodeSpeed::Fast => &["-usage", "realtime", "-cpu-used", "8"],
+                EncodeSpeed::Balanced => &["-cpu-used", "6"],
+                EncodeSpeed::Slow => &["-cpu-used", "4"],
+            };
+            // Tiles let libaom use more cores, but it rejects tiles the frame cannot hold.
+            let columns = match w { 1280.. => 4, 128.. => 2, _ => 1 };
+            let rows = if w >= 1280 && h >= 128 { 2 } else { 1 };
+            args.extend(["-c:v", "libaom-av1", "-crf", &q, "-b:v", "0"].map(String::from));
+            args.extend(effort.iter().map(|a| a.to_string()));
+            args.extend(["-row-mt".into(), "1".into(), "-tiles".into(), format!("{columns}x{rows}"), "-pix_fmt".into(), "yuv420p".into()]);
+        }
         VideoCodec::Png => args.extend(["-c:v", "png", "-frames:v", "1", "-update", "1"].map(String::from)),
         VideoCodec::None => {}
     }
     match s.audio_codec {
         AudioCodec::Aac => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), format!("{}k", s.audio_bitrate_kbps), "-ar".into(), sr.to_string()]),
         AudioCodec::Pcm => args.extend(["-c:a".into(), "pcm_s16le".into(), "-ar".into(), sr.to_string()]),
+        // The mix is floating point; FLAC takes integers. s32 input is stored as 24-bit.
+        AudioCodec::Flac => args.extend(["-c:a".into(), "flac".into(), "-sample_fmt".into(), "s32".into(), "-ar".into(), sr.to_string()]),
         AudioCodec::None => {}
     }
     let ext = out_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
@@ -940,6 +1006,77 @@ pub fn execute(tools: &Tools, plan: &RenderPlan, overwrite: bool, cancel: Arc<At
     verify_output(tools, out, plan.has_video)
 }
 
+/// Encoders `s` needs that are absent from an `ffmpeg -encoders` listing.
+fn missing_encoders(listing: &str, s: &RenderSettings) -> Vec<&'static str> {
+    [s.video_codec.encoder(), s.audio_codec.encoder()]
+        .into_iter()
+        .flatten()
+        .filter(|e| !listing.lines().any(|l| l.split_whitespace().nth(1) == Some(*e)))
+        .collect()
+}
+
+/// Fail before rendering, with a readable reason, when this FFmpeg cannot encode `s`
+/// (only possible with a replaced or system FFmpeg: the bundled one is checked at build time).
+pub fn check_encoders(tools: &Tools, s: &RenderSettings) -> CoreResult<()> {
+    static PROBE: EncoderCache = Mutex::new(None);
+    check_encoders_cached(&PROBE, encoder_key(&tools.ffmpeg), Instant::now(), s, || {
+        let out = command(&tools.ffmpeg)
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .map_err(|e| format!("could not start ffmpeg: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("ffmpeg could not list its encoders ({}): {}", out.status, String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    })
+}
+
+/// How long a failed probe is reported again before FFmpeg is asked again.
+const PROBE_RETRY: Duration = Duration::from_secs(5);
+
+/// Which FFmpeg file a probe looked at: its path, size and modification time.
+type EncoderKey = (PathBuf, Option<(u64, Option<SystemTime>)>);
+
+fn encoder_key(ffmpeg: &Path) -> EncoderKey {
+    (ffmpeg.to_path_buf(), std::fs::metadata(ffmpeg).ok().map(|m| (m.len(), m.modified().ok())))
+}
+
+/// The last `ffmpeg -encoders` run: its listing, or why there is none.
+struct EncoderProbe {
+    key: EncoderKey,
+    listing: Result<String, String>,
+    at: Instant,
+}
+
+type EncoderCache = Mutex<Option<EncoderProbe>>;
+
+/// [`check_encoders`] with the clock and the probe supplied. The export page asks on every
+/// change, so FFmpeg is started only for a file not probed yet (new, replaced or modified)
+/// or to retry a probe that failed at least [`PROBE_RETRY`] ago. A listing, including one
+/// that lacks an encoder, stays valid until the file changes.
+fn check_encoders_cached(cache: &EncoderCache, key: EncoderKey, now: Instant, s: &RenderSettings, list: impl FnOnce() -> Result<String, String>) -> CoreResult<()> {
+    // Nothing to encode with (not reachable from the export page): nothing to ask.
+    if s.video_codec.encoder().is_none() && s.audio_codec.encoder().is_none() {
+        return Ok(());
+    }
+    let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    let stale = cache.as_ref().is_none_or(|p| p.key != key || (p.listing.is_err() && now.saturating_duration_since(p.at) >= PROBE_RETRY));
+    if stale {
+        *cache = Some(EncoderProbe { key, listing: list(), at: now });
+    }
+    let probe = cache.as_ref().expect("filled above");
+    let listing = probe.listing.as_ref().map_err(|why| CoreError::Media(why.clone()))?;
+    let missing = missing_encoders(listing, s);
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(CoreError::Media(format!(
+        "this FFmpeg cannot encode that format: it has no {} encoder ({}). Choose another codec, or reinstall Pirosman Studio to restore the bundled FFmpeg.",
+        missing.join(" or "),
+        probe.key.0.display()
+    )))
+}
+
 /// Probe a rendered file to prove it is real, playable media.
 pub fn verify_output(tools: &Tools, out: &Path, expect_video: bool) -> CoreResult<RenderResult> {
     let probe = ffprobe_json(tools, out)?;
@@ -1033,6 +1170,121 @@ mod tests {
         s.video_codec = VideoCodec::None;
         s.audio_codec = AudioCodec::None;
         assert!(build_plan(&p, &s, false).is_err(), "nothing to render");
+    }
+
+    #[test]
+    fn av1_and_flac_plans_containers_and_missing_encoders() {
+        let (p, _) = edited();
+        let mut s = RenderSettings::from_project(&p, "/o.mp4");
+        (s.video_codec, s.quality, s.audio_codec) = (VideoCodec::Av1, 30, AudioCodec::Flac);
+        let args = |s: &RenderSettings| build_plan(&p, s, false).unwrap().args.join(" ");
+        let a = args(&s);
+        assert!(a.contains("-c:v libaom-av1 -crf 30 -b:v 0 -cpu-used 6 -row-mt 1 -tiles 4x2"), "{a}");
+        assert!(a.contains("-c:a flac -sample_fmt s32 -ar 48000"), "{a}");
+        assert!(!a.contains("-b:a"), "lossless audio takes no bitrate");
+        s.speed = EncodeSpeed::Fast;
+        assert!(args(&s).contains("-usage realtime -cpu-used 8"));
+        s.speed = EncodeSpeed::Slow;
+        assert!(args(&s).contains("-cpu-used 4"));
+        s.output = "/o.mkv".into();
+        assert!(s.validate().is_ok());
+        for bad in ["/o.mov", "/o.webm"] {
+            s.output = bad.into();
+            assert!(s.validate().is_err(), "{bad}");
+        }
+        (s.output, s.quality) = ("/o.mp4".into(), 64);
+        assert!(s.validate().is_err(), "AV1 CRF stops at 63");
+        // FLAC with other video codecs: only where the container carries it.
+        (s.video_codec, s.quality, s.output) = (VideoCodec::Prores, 20, "/o.mov".into());
+        assert!(s.validate().unwrap_err().to_string().contains("FLAC"));
+        (s.video_codec, s.output) = (VideoCodec::None, "/o.flac".into());
+        assert!(args(&s).ends_with("o.partial.flac"));
+        s.output = "/o.m4a".into();
+        assert!(s.validate().is_err(), "audio-only FLAC is a .flac file");
+        // Settings without a speed still load.
+        let mut json = serde_json::to_value(&s).unwrap();
+        json.as_object_mut().unwrap().remove("speed");
+        assert_eq!(serde_json::from_value::<RenderSettings>(json).unwrap().speed, EncodeSpeed::Balanced);
+        // A listing without the encoders names exactly what is missing.
+        s.video_codec = VideoCodec::Av1;
+        assert_eq!(missing_encoders(" A....D aac  AAC", &s), vec!["libaom-av1", "flac"]);
+        assert!(missing_encoders(" V....D libaom-av1 x\n A....D flac y", &s).is_empty());
+    }
+
+    #[test]
+    fn encoder_probe_runs_only_for_a_changed_ffmpeg_or_a_due_retry() {
+        let (p, _) = edited();
+        let base = RenderSettings::from_project(&p, "/o.mp4");
+        let mut av1 = base.clone();
+        (av1.video_codec, av1.audio_codec) = (VideoCodec::Av1, AudioCodec::Flac);
+        let without_av1 = " V....D libx264 x\n A....D aac y\n";
+        let full = " V....D libx264 x\n V....D libaom-av1 x\n A....D aac y\n A....D flac y\n";
+        let cache: EncoderCache = Mutex::new(None);
+        let runs = std::cell::Cell::new(0);
+        let t0 = Instant::now();
+        let check = |s: &RenderSettings, file: u64, secs: u64, answer: Result<&str, &str>| {
+            let key = (PathBuf::from("/ff/ffmpeg"), Some((file, None)));
+            check_encoders_cached(&cache, key, t0 + Duration::from_secs(secs), s, || {
+                runs.set(runs.get() + 1);
+                answer.map(String::from).map_err(String::from)
+            })
+            .map_err(|e| e.to_string())
+        };
+        // A failed probe is reported as itself, never as a missing encoder…
+        let e = check(&base, 1, 0, Err("ffmpeg could not list its encoders")).unwrap_err();
+        assert!(e.contains("could not list") && !e.contains("has no"), "{e}");
+        // …and edits made right after it do not start FFmpeg again…
+        for secs in [0, 1, 4] {
+            assert!(check(&av1, 1, secs, Ok(full)).unwrap_err().contains("could not list"));
+        }
+        assert_eq!(runs.get(), 1);
+        // …but it is retried once the wait is over.
+        assert!(check(&base, 1, 5, Ok(without_av1)).is_ok());
+        assert_eq!(runs.get(), 2);
+        // One listing answers every settings change, available or not, however much later.
+        for secs in [6, 60, 3600] {
+            let e = check(&av1, 1, secs, Err("unused")).unwrap_err();
+            assert!(e.contains("libaom-av1 or flac") && e.contains("/ff/ffmpeg"), "{e}");
+            assert!(check(&base, 1, secs, Err("unused")).is_ok());
+        }
+        assert_eq!(runs.get(), 2);
+        // A changed file is probed at once, even straight after a failure.
+        assert!(check(&av1, 2, 3601, Ok(full)).is_ok());
+        assert!(check(&base, 3, 3602, Err("could not start ffmpeg")).is_err());
+        assert!(check(&base, 4, 3602, Ok(full)).is_ok());
+        assert_eq!(runs.get(), 5);
+    }
+
+    #[test]
+    fn encoder_key_notices_a_modified_replaced_or_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("ffmpeg");
+        let missing = encoder_key(&f);
+        std::fs::write(&f, b"one").unwrap();
+        let first = encoder_key(&f);
+        assert_ne!(missing, first);
+        assert_eq!(first, encoder_key(&f), "an untouched file keeps its key");
+        // Same size, different time.
+        let file = std::fs::File::options().write(true).open(&f).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)).unwrap();
+        drop(file);
+        let touched = encoder_key(&f);
+        assert_ne!(first, touched);
+        std::fs::write(&f, b"longer").unwrap();
+        assert_ne!(touched, encoder_key(&f));
+        std::fs::remove_file(&f).unwrap();
+        assert_eq!(missing, encoder_key(&f));
+    }
+
+    #[test]
+    fn every_codec_encoder_is_required_of_the_pinned_ffmpeg() {
+        use VideoCodec::*;
+        let required = include_str!("../../../scripts/ffmpeg-requirements.txt");
+        let video = [H264, Hevc, Mpeg4, Prores, Dnxhr, Av1, Png].map(VideoCodec::encoder);
+        let audio = [AudioCodec::Aac, AudioCodec::Pcm, AudioCodec::Flac].map(AudioCodec::encoder);
+        for e in video.into_iter().chain(audio).flatten() {
+            assert!(required.lines().any(|l| l.trim() == format!("encoder {e}")), "{e} is not in ffmpeg-requirements.txt");
+        }
     }
 
     #[test]

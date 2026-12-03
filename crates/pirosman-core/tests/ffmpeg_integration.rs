@@ -14,7 +14,7 @@ use pirosman_core::media::{command, discover, import_media, make_proxy, make_thu
 use pirosman_core::merge::merge;
 use pirosman_core::model::{ColorParams, Project, ProjectSettings};
 use pirosman_core::project::{load_project, save_project};
-use pirosman_core::render::{build_plan, execute, verify_output, AudioCodec, RenderSettings, VideoCodec};
+use pirosman_core::render::{build_plan, check_encoders, execute, verify_output, AudioCodec, EncodeSpeed, RenderSettings, VideoCodec};
 use pirosman_core::revisions::RevisionStore;
 use pirosman_core::time::Rational;
 use pirosman_core::timeline::*;
@@ -190,6 +190,72 @@ fn v2_features_render_frame_exact() {
     }
     let r = verify_output(&t, &dir.path().join("hevc.mp4"), true).unwrap();
     assert_eq!(r.video_codec.as_deref(), Some("hevc"));
+}
+
+/// Real AV1 and FLAC encodes in every container the app offers for them.
+#[test]
+fn av1_and_flac_deliverables() {
+    let Some(t) = tools_or_skip("av1_and_flac_deliverables") else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("bars.mp4");
+    make_clip(&t, &src, 2);
+    let settings = ProjectSettings { width: 320, height: 180, frame_rate: Rational::new(25, 1), ..Default::default() };
+    let mut p = Project::new("AV1", settings);
+    let m = import_media(&t, &src, p.settings.frame_rate).unwrap();
+    let mid = m.id;
+    p.media.push(m);
+    let v1 = p.tracks[0].id;
+    place_clip(&mut p, PlaceClip { media_id: mid, track_id: v1, start: 0, source_in: Some(0), source_out: Some(25) }).unwrap();
+
+    let render = |name: &str, vc: VideoCodec, ac: AudioCodec, speed: EncodeSpeed, rate: u32| {
+        let out = dir.path().join(name);
+        let mut s = RenderSettings::from_project(&p, out.to_str().unwrap());
+        (s.video_codec, s.audio_codec, s.speed, s.sample_rate, s.quality) = (vc, ac, speed, rate, 35);
+        check_encoders(&t, &s).unwrap();
+        let r = execute(&t, &build_plan(&p, &s, true).unwrap(), false, Arc::new(AtomicBool::new(false)), |_| {}).unwrap();
+        assert!((r.duration_seconds - 1.0).abs() < 0.08, "{name}: {}", r.duration_seconds);
+        let probe = pirosman_core::media::ffprobe_json(&t, &out).unwrap();
+        (r, probe["streams"].as_array().unwrap().clone())
+    };
+    let audio = |streams: &[serde_json::Value]| streams.iter().find(|s| s["codec_type"] == "audio").unwrap().clone();
+    // An FFmpeg that cannot be started is reported before any render begins.
+    let gone = Tools { ffmpeg: dir.path().join("no-ffmpeg"), ffprobe: t.ffprobe.clone() };
+    let e = check_encoders(&gone, &RenderSettings::from_project(&p, "/o.mp4")).unwrap_err().to_string();
+    assert!(e.contains("could not start ffmpeg"), "{e}");
+
+    for (name, ac, speed) in [
+        ("fast.mp4", AudioCodec::Aac, EncodeSpeed::Fast),
+        ("balanced.mkv", AudioCodec::Flac, EncodeSpeed::Balanced),
+        ("slow.mp4", AudioCodec::Flac, EncodeSpeed::Slow),
+    ] {
+        let (r, streams) = render(name, VideoCodec::Av1, ac, speed, 48_000);
+        assert_eq!(r.video_codec.as_deref(), Some("av1"), "{name}");
+        assert_eq!(r.audio_codec.as_deref(), Some(if ac == AudioCodec::Flac { "flac" } else { "aac" }), "{name}");
+        assert_eq!(count_frames(&t, Path::new(&r.output)), 25, "{name}");
+        if ac == AudioCodec::Flac {
+            assert_eq!(audio(&streams)["bits_per_raw_sample"], "24", "{name}");
+        }
+    }
+    let (r, _) = render("h264-flac.mkv", VideoCodec::H264, AudioCodec::Flac, EncodeSpeed::Balanced, 48_000);
+    assert_eq!(r.audio_codec.as_deref(), Some("flac"));
+    // Every output size the settings accept encodes, including ones too small for tiles.
+    for (width, height) in [(16, 16), (126, 128), (128, 16), (16, 720), (1278, 64), (1280, 16), (1280, 128), (8192, 16)] {
+        for speed in [EncodeSpeed::Fast, EncodeSpeed::Balanced] {
+            let out = dir.path().join(format!("size-{width}x{height}-{speed:?}.mp4"));
+            let mut s = RenderSettings::from_project(&p, out.to_str().unwrap());
+            (s.video_codec, s.audio_codec, s.speed, s.width, s.height, s.range_out) = (VideoCodec::Av1, AudioCodec::None, speed, width, height, Some(3));
+            execute(&t, &build_plan(&p, &s, true).unwrap(), false, Arc::new(AtomicBool::new(false)), |_| {}).unwrap_or_else(|e| panic!("{width}x{height} {speed:?}: {e}"));
+            assert_eq!(count_frames(&t, &out), 3, "{width}x{height} {speed:?}");
+        }
+    }
+    // Audio only: the chosen sample rate is kept, 24-bit lossless.
+    for rate in [44_100, 48_000] {
+        let (r, streams) = render(&format!("mix-{rate}.flac"), VideoCodec::None, AudioCodec::Flac, EncodeSpeed::Balanced, rate);
+        assert_eq!((r.video_codec, r.audio_codec.as_deref()), (None, Some("flac")));
+        assert_eq!(streams.len(), 1);
+        assert_eq!(audio(&streams)["sample_rate"], rate.to_string());
+        assert_eq!(audio(&streams)["bits_per_raw_sample"], "24");
+    }
 }
 
 /// Photo on the timeline with transform + crop, the full VFX stack, and a

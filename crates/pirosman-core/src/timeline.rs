@@ -971,6 +971,23 @@ pub fn delete_marker(p: &mut Project, id: Uuid) -> CoreResult<()> {
     })
 }
 
+/// Drop a media reference from the project. The file on disk is never touched, and
+/// media that timeline clips still use is refused so no clip is left broken.
+pub fn remove_media(p: &mut Project, media_id: Uuid) -> CoreResult<()> {
+    transact(p, |q| {
+        let used = q.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.media_id == media_id).count();
+        if used > 0 {
+            return Err(CoreError::Invalid(format!("this media is used by {used} clip(s) on the timeline")));
+        }
+        let before = q.media.len();
+        q.media.retain(|m| m.id != media_id);
+        if q.media.len() == before {
+            return Err(CoreError::NotFound(format!("media {media_id}")));
+        }
+        Ok(())
+    })
+}
+
 /// Set or clear the timeline in/out points used for range rendering.
 pub fn set_range(p: &mut Project, mark_in: Option<i64>, mark_out: Option<i64>) -> CoreResult<()> {
     transact(p, |q| {
@@ -1104,6 +1121,39 @@ mod tests {
         let a = place_clip(&mut p, PlaceClip { media_id: mid, track_id: v1, start: 0, source_in: Some(20), source_out: Some(100) }).unwrap()[0];
         let b = place_clip(&mut p, PlaceClip { media_id: mid, track_id: v1, start: 80, source_in: Some(120), source_out: Some(200) }).unwrap()[0];
         (p, a, b)
+    }
+
+    #[test]
+    fn remove_media_guards_references_undoes_and_survives_reload() {
+        use crate::history::EditHistory;
+        let dir = tempfile::tempdir().unwrap();
+        let (mut p, clip, _) = placed();
+        let mid = p.media[0].id;
+        let file = dir.path().join("source.mp4");
+        std::fs::write(&file, b"original").unwrap();
+        p.media[0].path = file.to_string_lossy().into();
+        let mut h = EditHistory::new();
+        let used = p.clone();
+        let err = h.edit(&mut p, "Remove media", |q| remove_media(q, mid)).unwrap_err().to_string();
+        assert!(err.contains("used by 2 clip(s)"), "{err}");
+        assert_eq!(p, used);
+        assert!(h.undo_label().is_none(), "a refused removal is not an undo step");
+
+        h.edit(&mut p, "Delete", |q| delete_clips(q, &[clip], false)).unwrap();
+        let unused = p.clone();
+        h.edit(&mut p, "Remove media", |q| remove_media(q, mid)).unwrap();
+        assert!(p.media.iter().all(|m| m.id != mid));
+        assert_eq!(std::fs::read(&file).unwrap(), b"original", "the file on disk is untouched");
+        assert!(remove_media(&mut p, mid).is_err(), "already gone");
+
+        let path = dir.path().join("p.pirosman");
+        crate::project::save_project(&p, &path).unwrap();
+        assert_eq!(crate::project::load_project(&path).unwrap(), p);
+
+        h.undo(&mut p);
+        assert_eq!(p, unused, "undo restores the media reference");
+        h.redo(&mut p);
+        assert!(p.media.iter().all(|m| m.id != mid));
     }
 
     #[test]
