@@ -25,7 +25,7 @@ const NAV: { id: HubSection; label: string; icon: typeof FolderOpen }[] = [
 ];
 
 const iso = (secs: number | null) => (secs ? new Date(secs * 1000).toISOString() : "");
-const APP_VERSION = "0.1.0-alpha";
+const APP_VERSION = "0.1.1-alpha";
 
 /** Render engine and plugin readiness, read once when the hub opens. */
 function EngineStatus() {

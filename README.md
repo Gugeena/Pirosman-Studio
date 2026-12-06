@@ -4,7 +4,7 @@
 
 Its workflows and features are informed by the study of professional non-linear editing (NLE) practice, including DaVinci Resolve's public documentation. Pirosman Studio contains no code from DaVinci Resolve or any other closed-source program, is not a copy of it, and does not claim feature parity with it. The project is not affiliated with Blackmagic Design.
 
-> **Status:** early alpha (`0.1.0-alpha`). Expect bugs and changes to the project format.
+> **Status:** early alpha (`0.1.1-alpha`). Expect bugs and changes to the project format.
 
 ## Project goals
 
@@ -47,12 +47,29 @@ The portable version needs no installation. The `README.txt` inside the ZIP (sou
 
 Two Linux downloads are built from the same source:
 
-- `Pirosman-Studio_..._amd64.AppImage`: one self-contained file. Make it executable (`chmod +x`) and run it. It carries its own WebKitGTK and GStreamer.
+- `Pirosman-Studio_..._amd64.AppImage`: a single file that carries its own WebKitGTK and GStreamer. It needs `libgles2` from your system (see below). Make it executable (`chmod +x`) and run it.
 - `Pirosman-Studio_..._amd64.deb`: for Debian and Ubuntu. Install it with `sudo apt install ./Pirosman-Studio_..._amd64.deb`; it uses the system's WebKitGTK and GStreamer (installed as dependencies) and puts the app in the menu as Pirosman Studio.
 
-Both have been tested on Ubuntu 26.04 (under WSL2): import, thumbnails, video preview, export, save and reopen, including paths with spaces and non-ASCII characters. The Linux CI workflow builds both on Ubuntu 22.04 and launch-tests them. Other distributions have not been tested. The bundled FFmpeg needs glibc 2.28 or newer. The AppImage is large (about 300 MB) because it carries FFmpeg, WebKitGTK and GStreamer.
+**AppImage requirement:** the system's GLES library, `libgles2`. On Ubuntu, install it with:
 
-The newer AV1 and FLAC export, mixer faders, remappable shortcuts, Media Pool deletion and context-menu positioning have not been tried on a Linux desktop yet.
+```bash
+sudo apt install libgles2
+```
+
+Without it the AppImage may close straight away or show an empty window. On other distributions, install the package that provides `libGLESv2.so.2`. This step is only for the AppImage: the .deb declares its dependencies, and apt installs `libgles2` along with them.
+
+**System requirements** (read from the 0.1.1-alpha binaries; both packages are built on Ubuntu 22.04):
+
+- **AppImage:** x86_64, glibc 2.35 or newer, and `libstdc++6` 12.1 or newer (it has to provide `GLIBCXX_3.4.30`; you don't need the compiler). It doesn't carry libstdc++ of its own.
+- **.deb:** x86_64. Its own programs need glibc 2.34 or newer, and apt installs its other dependencies. On newer Ubuntu releases `libgtk-3-0` is satisfied by `libgtk-3-0t64`.
+
+**What has been checked**
+
+- **Ubuntu 22.04:** tested with the app running, under WSL2 with a virtual display and software rendering: import, video preview, export, save and reopen, AV1 and FLAC export, mixer faders, shortcuts and Media Pool deletion.
+- **Ubuntu 24.04 and 26.04:** installation and library loading were verified under WSL2, but the application was not launched. The .deb installed cleanly and its programs link against the system libraries. The AppImage's bundled libraries load against the system's glibc and libstdc++.
+- **Other distributions:** not verified. Ubuntu 20.04 and older are not supported by this release.
+
+None of it has been tried on a real Linux desktop yet, Wayland included. The Linux CI workflow builds both packages on Ubuntu 22.04 and launch-tests them. The AppImage is large (about 300 MB) because it carries FFmpeg, WebKitGTK and GStreamer.
 
 ### 4. Media processing
 
@@ -243,7 +260,7 @@ Test counts and supported features apply to the specific build.
 - Media paths in a project are absolute; when moving to another computer, use a project bundle and media relinking.
 - `.drp`/`.drt` import is limited to files that embed supported FCP7 XML or OTIO data.
 - macOS is not supported.
-- Linux: x86_64 only (no ARM64 build yet), tested on Ubuntu 26.04 only. Title fonts are named after Windows fonts; on Linux, fontconfig picks each one or its usual stand-in (e.g. Liberation Sans for Arial), so titles can look slightly different from Windows. WebKitGTK cannot play media from the app's own URL scheme, so on Linux audio and video reach the editor through a small server on 127.0.0.1 that serves only the project's files and requires a random key generated at each launch.
+- Linux: x86_64 only (no ARM64 build yet). 0.1.1-alpha has only been run on Ubuntu 22.04 under WSL2; see the Linux requirements above for what has and hasn't been checked. Title fonts are named after Windows fonts; on Linux, fontconfig picks each one or its usual stand-in (e.g. Liberation Sans for Arial), so titles can look slightly different from Windows. WebKitGTK cannot play media from the app's own URL scheme, so on Linux audio and video reach the editor through a small server on 127.0.0.1 that serves only the project's files and requires a random key generated at each launch.
 
 ## Building from source (for developers)
 

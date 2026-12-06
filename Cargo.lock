@@ -2254,7 +2254,7 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
 name = "pirosman-core"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "chrono",
  "hex",
@@ -2272,14 +2272,14 @@ dependencies = [
 
 [[package]]
 name = "pirosman-ofx-samples"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "pirosman-ofxhost",
 ]
 
 [[package]]
 name = "pirosman-ofxhost"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "serde",
  "serde_json",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "pirosman-studio"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "pirosman-core",
  "serde",

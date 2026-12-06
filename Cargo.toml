@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/pirosman-core", "crates/pirosman-ofxhost", "crates/pirosman-ofx-samples", "src-tauri"]
 
 [workspace.package]
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Pirosman Studio contributors"]
